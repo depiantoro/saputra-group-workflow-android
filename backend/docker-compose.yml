@@ -1,0 +1,34 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: saputra_workflow
+      POSTGRES_USER: workflow_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U workflow_user -d saputra_workflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://workflow_user:${POSTGRES_PASSWORD:-change-me-local-only}@db:5432/saputra_workflow
+      SECRET_KEY: ${SECRET_KEY:-change-me-to-a-32-char-random-secret-key}
+      TOKEN_EXPIRE_MINUTES: "720"
+      AUTO_CREATE_TABLES: "true"
+    ports:
+      - "8000:8000"
+
+volumes:
+  pg_data:
