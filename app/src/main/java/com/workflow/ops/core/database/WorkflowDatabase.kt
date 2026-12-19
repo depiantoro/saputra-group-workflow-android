@@ -60,7 +60,7 @@ abstract class WorkflowDatabase : RoomDatabase() {
                     WorkflowDatabase::class.java,
                     DB_NAME
                 )
-                    .fallbackToDestructiveMigration()
+                    // Never use destructive fallback: schema upgrades must preserve installed data.
                     .build()
                     .also { INSTANCE = it }
             }

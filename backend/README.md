@@ -11,10 +11,14 @@ Backend modular monolith (**Rp0 lisensi software / open-source**) yang terhubung
 ## Cara Menjalankan Lokal (Docker Compose)
 ```bash
 cp .env.example .env
-# Edit SECRET_KEY dan POSTGRES_PASSWORD di .env
+# Buat dua secret acak yang berbeda; hex aman dipakai dalam DATABASE_URL.
+openssl rand -hex 32
+# Isi hasil pertama ke POSTGRES_PASSWORD dan hasil kedua ke SECRET_KEY di .env.
 docker compose up --build
 ```
 Dokumentasi API interaktif (Swagger) tersedia di `http://localhost:8000/docs`.
+
+Untuk production, ubah `APP_ENV=production`. Server menolak `SECRET_KEY` yang kosong, pendek, atau masih berupa placeholder. Gunakan secret manager di platform deployment dan jangan menyimpan `.env` terisi ke Git.
 
 ## Menjalankan Unit Test Inti (Stdlib Python)
 ```bash
