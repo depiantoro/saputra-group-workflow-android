@@ -8,6 +8,7 @@
 - Backend tidak lagi memakai signing secret tetap yang diketahui. Production menolak secret yang kosong, kurang dari 32 karakter, atau masih berupa placeholder. Development membuat secret acak saat secret tidak disediakan.
 - Docker Compose mewajibkan `POSTGRES_PASSWORD` dan `SECRET_KEY`; nilai password dan secret contoh dikosongkan agar operator mengisinya sendiri.
 - Tes konfigurasi baru mencakup secret production wajib dan kuat, serta secret development acak.
+- Akun demo dan password bersama hanya di-seed pada build debug. Build release menolak alamat `@workflow.local` sampai autentikasi organisasi terhubung.
 
 ## File yang berubah
 
@@ -17,6 +18,7 @@
 - `backend/.env.example`
 - `backend/README.md`
 - `backend/tests/test_config.py`
+- `app/src/main/java/com/workflow/ops/data/WorkflowRepository.kt`
 
 Commit perbaikan: `7adce22` (`fix: prevent destructive upgrades and insecure backend secrets`).
 
@@ -25,11 +27,12 @@ Commit perbaikan: `7adce22` (`fix: prevent destructive upgrades and insecure bac
 - Backend unit tests: **8 lulus** melalui `python3 -m unittest discover -s tests -v`.
 - Pemeriksaan sintaks Python: **lulus** melalui `python3 -m compileall -q app tests`.
 - Android GitHub Actions run [50524884606](https://github.com/depiantoro/saputra-group-workflow-android/actions/runs/50524884606): **`testDebugUnitTest` dan `assembleDebug` lulus**.
+- Setelah akun demo dibatasi ke debug, Android GitHub Actions run [50561580373](https://github.com/depiantoro/saputra-group-workflow-android/actions/runs/50561580373): **lulus**; APK debug dibuat dari commit `49598b1`.
 - Backend GitHub Actions run [50524876225](https://github.com/depiantoro/saputra-group-workflow-android/actions/runs/50524876225): **lulus**.
 - `git diff --check` dan pencarian untuk fallback destruktif/secret tetap lama: **lulus**.
 - Pemeriksaan Docker Compose lokal tidak dijalankan karena Docker CLI tidak tersedia di lingkungan ini.
 
-APK debug dari commit perbaikan tersedia di `/home/ubuntu/saputra-prod2-debug/app-debug.apk`.
+APK debug terbaru tersedia di `/home/ubuntu/saputra-current-debug/app-debug.apk`.
 
 ## Pemasangan APK uji
 
@@ -40,6 +43,7 @@ Unduh APK dari tautan file yang disediakan bersama laporan ini. Pasang pada pera
 Perbaikan di atas tidak mengklaim seluruh sasaran Saputra Grup Production 2.0 selesai. Pekerjaan berikut masih perlu diselesaikan pada tahap implementasi dan tidak boleh dilewati:
 
 - Integrasi Supabase Auth/PostgreSQL dan kebijakan RLS belum ada.
+- Konektor Supabase sempat tampil terautentikasi tetapi daftar project kosong. Login ulang sudah diminta; status terakhir `unauthenticated`, jadi belum dapat memeriksa project maupun schema pengguna.
 - Sinkronisasi server-ke-perangkat dan penerapan payload bisnis belum ada; endpoint batch saat ini hanya mencatat antrean.
 - Migration Room versi berikutnya, snapshot schema, dan uji migrasi/restore belum dibuat karena belum ada perubahan skema domain yang disepakati.
 - Ekspor lokal belum mencakup seluruh entitas dan belum memiliki jalur restore tervalidasi.
