@@ -1,6 +1,7 @@
 package com.workflow.ops.data
 
 import android.content.Context
+import com.workflow.ops.BuildConfig
 import com.workflow.ops.core.common.IdGenerator
 import com.workflow.ops.core.common.ReportMethod
 import com.workflow.ops.core.common.ReportStatus
@@ -34,11 +35,16 @@ class WorkflowRepository(
     val sessionManager: SessionManager
 ) {
     suspend fun initialize() {
-        WorkflowDatabase.seedIfEmpty(db)
+        // Demo users share a published password; never seed them into a release APK.
+        if (BuildConfig.DEBUG) WorkflowDatabase.seedIfEmpty(db)
     }
 
     suspend fun login(email: String, password: String): Result<ActiveSession> = runCatching {
-        val user = db.userDao().findByEmail(email.trim())
+        val normalizedEmail = email.trim()
+        require(BuildConfig.DEBUG || !normalizedEmail.endsWith("@workflow.local", ignoreCase = true)) {
+            "Akun demo hanya tersedia pada build pengujian. Hubungkan autentikasi organisasi sebelum rilis."
+        }
+        val user = db.userDao().findByEmail(normalizedEmail)
             ?: throw IllegalArgumentException("Akun tidak ditemukan.")
         if (!user.isActive) {
             throw IllegalStateException("Akun dinonaktifkan. Hubungi Administrator.")
