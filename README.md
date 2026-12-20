@@ -2,11 +2,11 @@
 
 Proyek Android Native (**Kotlin + Jetpack Compose + Material 3 + Room + DataStore + WorkManager + ML Kit OCR**) berdasarkan **Blueprint Final v1.0** dengan arsitektur **Hybrid Offline–Online**.
 
-> **Status saat ini:** Source code fondasi + 28 layar + 16 komponen reusable + 20 tabel Room + unit test + workflow CI native sudah selesai ditulis. **APK belum dikompilasi/diuji** karena perangkat lokal ini belum memiliki JDK, Gradle, atau Android SDK — silakan bangun lewat **GitHub Actions** (Rp0) atau **Android Studio**.
+> **Status saat ini (20 Desember 2026):** APK debug berhasil dibangun melalui GitHub Actions dan dapat dipakai untuk uji lokal/offline. Build ini bukan rilis produksi: autentikasi multiuser, integrasi Supabase, sinkronisasi data bisnis dua arah, backup/restore penuh, serta release signing dan tes perangkat nyata masih belum selesai.
 
-## Akun Uji Lokal (Seeded via Room + PBKDF2-HMAC-SHA256)
+## Akun Uji Lokal — Debug APK Saja
 
-Kata sandi untuk seluruh akun demo lokal: `demo1234` (disimpan sebagai hash PBKDF2 dengan salt acak, bukan teks biasa). **Wajib diganti sebelum produksi.**
+Build debug mengisi akun demo lokal berikut dengan password `demo1234` (hash PBKDF2 dengan salt acak). Akun ini hanya untuk pengujian offline; build release menolak akun `@workflow.local` dan tidak menyediakan onboarding produksi.
 
 - **Owner:** `owner@workflow.local`
 - **Admin:** `admin@workflow.local`
@@ -38,5 +38,6 @@ Kata sandi untuk seluruh akun demo lokal: `demo1234` (disimpan sebagai hash PBKD
 
 ## Catatan Keamanan & Tahap Selanjutnya
 
-- `SyncWorker` belum memanggil server produksi (`backendConfigured = false`) agar aplikasi jujur dan tidak mengklaim tersinkron sebelum backend FastAPI + PostgreSQL (Fase 6) aktif.
+- `SyncWorker` akan membiarkan item lokal tertunda bila backend/token belum dikonfigurasi. Endpoint backend saat ini belum menerapkan payload ke tabel bisnis; item tersebut tidak boleh dianggap tersinkron.
 - Validasi RBAC di klien adalah lapisan UX; pada Fase 6 backend **wajib** memvalidasi ulang seluruh izin di server.
+- Jangan memasang build debug sebagai APK operasional karyawan atau memasukkan secret Supabase ke aplikasi Android.

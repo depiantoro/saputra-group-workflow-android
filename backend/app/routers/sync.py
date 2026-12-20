@@ -32,11 +32,16 @@ def sync_batch(
             select(SyncQueueRecord).where(SyncQueueRecord.idempotency_key == item.idempotency_key)
         )
         if existing_sync is not None:
+            status = "CONFLICT_REVIEW" if existing_sync.status == "CONFLICT_REVIEW" else "REJECTED"
             results.append(
                 SyncItemResult(
                     idempotency_key=item.idempotency_key,
-                    status="DUPLICATE_IGNORED",
-                    message="Idempotency key sudah diproses sebelumnya.",
+                    status=status,
+                    message=(
+                        "Konflik sebelumnya masih menunggu tinjauan."
+                        if status == "CONFLICT_REVIEW"
+                        else "Payload belum diterapkan ke data bisnis; antrean tetap perlu ditinjau."
+                    ),
                 )
             )
             continue
@@ -71,6 +76,9 @@ def sync_batch(
                 )
                 continue
 
+        # Do not claim SYNCED until an entity-specific handler has applied and
+        # committed the business payload. This API currently only records queue
+        # metadata, so keep the item visibly rejected instead of losing local work.
         db.add(
             SyncQueueRecord(
                 id=str(uuid.uuid4()),
@@ -80,15 +88,16 @@ def sync_batch(
                 operation=item.operation.upper(),
                 payload_version=item.payload_version,
                 idempotency_key=item.idempotency_key,
-                status="SYNCED",
+                status="REJECTED",
+                last_error="Payload belum diterapkan ke entitas bisnis; sinkronisasi belum tersedia untuk tipe ini.",
                 updated_at=now_ms,
             )
         )
         results.append(
             SyncItemResult(
                 idempotency_key=item.idempotency_key,
-                status="SYNCED",
-                message="Perubahan diterima dan tercatat secara idempotent.",
+                status="REJECTED",
+                message="Payload belum diterapkan ke data bisnis; data lokal tetap dipertahankan.",
             )
         )
 

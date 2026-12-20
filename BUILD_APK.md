@@ -1,6 +1,6 @@
 # Panduan Build APK — Saputra Group (`workflow-android`)
 
-Perangkat lokal ini **belum memiliki** Android Studio, JDK, Gradle, Android SDK, maupun Git, sehingga file `.apk` **tidak dapat** dikompilasi langsung di sini. Berikut **2 cara resmi & gratis (Rp0)** untuk menghasilkan file `.apk` yang siap dipasang di HP Android:
+APK debug terakhir sudah tersedia sebagai artifact GitHub Actions; panduan ini mencakup cara mengambil, memasang, dan membangun ulang APK uji. APK debug dapat dipasang di Android, tetapi belum layak sebagai rilis produksi.
 
 ---
 
@@ -48,7 +48,7 @@ Workflow akan otomatis membangun dan mengunggah **`saputra-group-android-release
 
 ---
 
-## Login Pertama (Mode Offline-First Lokal)
+## Login untuk Pengujian Offline (Debug APK Saja)
 
 Setelah APK terpasang di HP, aplikasi langsung dapat dipakai **tanpa internet**:
 - **Owner:** `owner@workflow.local` / `demo1234`
@@ -56,4 +56,4 @@ Setelah APK terpasang di HP, aplikasi langsung dapat dipakai **tanpa internet**:
 - **Supervisor:** `supervisor@workflow.local` / `demo1234`
 - **Karyawan:** `karyawan@workflow.local` / `demo1234`
 
-> **Penting:** Ganti kata sandi demo dan hubungkan backend produksi sebelum dipakai secara resmi oleh karyawan.
+> **Penting:** Akun tersebut hanya tersedia di build debug. Build release menolak alamat `@workflow.local`. Jangan membagikan APK debug untuk operasional karyawan; autentikasi produksi, Supabase Auth/RLS, sync payload bisnis, backup/restore tervalidasi, dan release signing belum selesai.
