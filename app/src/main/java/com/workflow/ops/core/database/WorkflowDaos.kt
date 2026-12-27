@@ -70,7 +70,26 @@ interface TeamDao {
     suspend fun upsertTeams(items: List<TeamEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEmployee(item: EmployeeEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEmployees(items: List<EmployeeEntity>)
+
+    @Query(
+        "UPDATE employees SET taskRateRupiah = :taskRate, bonusRupiah = :bonus, deductionRupiah = :deduction, " +
+            "payrollStatus = :status, payrollNote = :note, lastPaidAt = :lastPaidAt, " +
+            "version = version + 1, updatedAt = :updatedAt WHERE id = :employeeId"
+    )
+    suspend fun updatePayroll(
+        employeeId: String,
+        taskRate: Long,
+        bonus: Long,
+        deduction: Long,
+        status: String,
+        note: String,
+        lastPaidAt: Long?,
+        updatedAt: Long
+    )
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProjects(items: List<ProjectEntity>)
@@ -83,6 +102,9 @@ interface TaskDao {
 
     @Query("SELECT * FROM tasks WHERE id = :taskId LIMIT 1")
     fun observeTask(taskId: String): Flow<TaskEntity?>
+
+    @Query("SELECT * FROM task_assignments WHERE organizationId = :orgId")
+    fun observeAllAssignments(orgId: String): Flow<List<TaskAssignmentEntity>>
 
     @Query("SELECT * FROM task_assignments WHERE organizationId = :orgId AND taskId = :taskId")
     fun observeAssignments(orgId: String, taskId: String): Flow<List<TaskAssignmentEntity>>
@@ -99,6 +121,9 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAssignment(assignment: TaskAssignmentEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAssignments(assignments: List<TaskAssignmentEntity>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChecklist(item: TaskChecklistEntity)
 
@@ -110,6 +135,9 @@ interface TaskDao {
 
     @Query("UPDATE tasks SET progressPercent = :progress, status = :status, version = version + 1, updatedAt = :updatedAt, updatedBy = :updatedBy WHERE id = :taskId")
     suspend fun updateProgress(taskId: String, progress: Int, status: String, updatedAt: Long, updatedBy: String)
+
+    @Query("UPDATE tasks SET imagePath = :imagePath, imageFileName = :imageFileName, version = version + 1, updatedAt = :updatedAt, updatedBy = :updatedBy WHERE id = :taskId")
+    suspend fun updateImage(taskId: String, imagePath: String?, imageFileName: String?, updatedAt: Long, updatedBy: String)
 }
 
 @Dao

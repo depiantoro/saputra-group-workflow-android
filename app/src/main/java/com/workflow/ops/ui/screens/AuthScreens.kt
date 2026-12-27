@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.workflow.ops.R
+import com.workflow.ops.core.common.UserRole
 import com.workflow.ops.core.designsystem.BrandTokens
 import com.workflow.ops.core.designsystem.PrimaryButton
 import com.workflow.ops.core.designsystem.SecondaryButton
@@ -201,27 +202,31 @@ fun LoginScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(WorkflowSpacing.xs))
-            Row(horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)) {
-                FilterChip(
-                    selected = email == "owner@workflow.local",
-                    onClick = { email = "owner@workflow.local" },
-                    label = { Text("Owner") }
-                )
-                FilterChip(
-                    selected = email == "admin@workflow.local",
-                    onClick = { email = "admin@workflow.local" },
-                    label = { Text("Admin") }
-                )
-                FilterChip(
-                    selected = email == "supervisor@workflow.local",
-                    onClick = { email = "supervisor@workflow.local" },
-                    label = { Text("Supervisor") }
-                )
-                FilterChip(
-                    selected = email == "karyawan@workflow.local",
-                    onClick = { email = "karyawan@workflow.local" },
-                    label = { Text("Karyawan") }
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)
+            ) {
+                listOf(
+                    UserRole.OWNER to "owner@workflow.local",
+                    UserRole.ADMIN to "admin@workflow.local",
+                    UserRole.SUPERVISOR to "supervisor@workflow.local",
+                    UserRole.KARYAWAN to "karyawan@workflow.local"
+                ).forEach { (role, demoEmail) ->
+                    FilterChip(
+                        selected = email == demoEmail,
+                        onClick = { email = demoEmail },
+                        modifier = Modifier.weight(1f),
+                        label = {
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = role.shortCode,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    )
+                }
             }
         }
     }

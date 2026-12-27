@@ -3,6 +3,9 @@
     <files-path
         name="report_media"
         path="reports/" />
+    <files-path
+        name="app_media"
+        path="media/" />
     <cache-path
         name="camera_cache"
         path="camera/" />

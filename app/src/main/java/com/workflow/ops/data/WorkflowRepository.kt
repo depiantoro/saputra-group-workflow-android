@@ -9,6 +9,7 @@ import com.workflow.ops.core.common.TaskStatus
 import com.workflow.ops.core.common.UserRole
 import com.workflow.ops.core.database.ApprovalEntity
 import com.workflow.ops.core.database.AuditLogEntity
+import com.workflow.ops.core.database.EmployeeEntity
 import com.workflow.ops.core.database.NotificationEntity
 import com.workflow.ops.core.database.OcrResultEntity
 import com.workflow.ops.core.database.ReportAttachmentEntity
@@ -104,10 +105,17 @@ class WorkflowRepository(
         workDomain: String,
         location: String,
         priority: String,
-        dueAt: Long
+        dueAt: Long,
+        imagePath: String? = null,
+        imageFileName: String? = null
     ): Result<TaskEntity> = runCatching {
         require(PermissionEngine.hasPermission(session.role, Permission.CREATE_TASK)) {
             "Anda tidak memiliki izin membuat pekerjaan."
+        }
+        if (!imagePath.isNullOrBlank()) {
+            require(PermissionEngine.hasPermission(session.role, Permission.ADD_TASK_IMAGE)) {
+                "Hanya Owner yang dapat menambahkan gambar pada tugas."
+            }
         }
         require(title.isNotBlank()) { "Judul pekerjaan wajib diisi." }
         val task = TaskEntity(
@@ -122,6 +130,8 @@ class WorkflowRepository(
             priority = priority,
             progressPercent = 0,
             dueAt = dueAt,
+            imagePath = imagePath?.takeIf { it.isNotBlank() },
+            imageFileName = imageFileName?.takeIf { it.isNotBlank() },
             createdBy = session.userId,
             updatedBy = session.userId
         )
@@ -359,6 +369,136 @@ class WorkflowRepository(
             )
         )
         SyncWorker.enqueueSync(context)
+    }
+
+    suspend fun updateTaskImage(
+        session: ActiveSession,
+        taskId: String,
+        imagePath: String?,
+        imageFileName: String?
+    ): Result<Unit> = runCatching {
+        require(PermissionEngine.hasPermission(session.role, Permission.ADD_TASK_IMAGE)) {
+            "Hanya Owner yang dapat menambahkan atau mengubah gambar tugas."
+        }
+        val now = System.currentTimeMillis()
+        db.taskDao().updateImage(taskId, imagePath?.takeIf { it.isNotBlank() }, imageFileName?.takeIf { it.isNotBlank() }, now, session.userId)
+        db.systemDao().insertAuditLog(
+            AuditLogEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                actorUserId = session.userId,
+                actorName = session.fullName,
+                action = if (imagePath.isNullOrBlank()) "REMOVE_TASK_IMAGE" else "SET_TASK_IMAGE",
+                targetType = "TASK",
+                targetId = taskId,
+                detail = if (imagePath.isNullOrBlank()) "Menghapus gambar instruksi tugas" else "Menambahkan gambar instruksi tugas"
+            )
+        )
+    }
+
+    suspend fun saveEmployee(
+        session: ActiveSession,
+        existing: EmployeeEntity?,
+        employeeCode: String,
+        fullName: String,
+        position: String,
+        departmentId: String,
+        phone: String,
+        status: String,
+        idType: String,
+        idNumber: String,
+        idPhotoPath: String,
+        profilePhotoPath: String,
+        address: String,
+        joinDate: String,
+        taskRateRupiah: Long
+    ): Result<EmployeeEntity> = runCatching {
+        require(PermissionEngine.hasPermission(session.role, Permission.MANAGE_USERS)) {
+            "Anda tidak memiliki izin mengelola data karyawan."
+        }
+        require(fullName.isNotBlank()) { "Nama lengkap karyawan wajib diisi." }
+        require(employeeCode.isNotBlank()) { "Kode karyawan wajib diisi." }
+        require(departmentId.isNotBlank()) { "Divisi karyawan wajib dipilih." }
+
+        val now = System.currentTimeMillis()
+        val entity = (existing ?: EmployeeEntity(
+            id = IdGenerator.uuid(),
+            organizationId = session.organizationId,
+            departmentId = departmentId,
+            employeeCode = employeeCode.trim(),
+            fullName = fullName.trim(),
+            position = position.trim()
+        )).copy(
+            departmentId = departmentId,
+            employeeCode = employeeCode.trim(),
+            fullName = fullName.trim(),
+            position = position.trim().ifEmpty { "Staf" },
+            phone = phone.trim(),
+            status = status.ifBlank { "Aktif" },
+            idType = idType.ifBlank { "KTP" },
+            idNumber = idNumber.trim(),
+            idPhotoPath = idPhotoPath.trim(),
+            profilePhotoPath = profilePhotoPath.trim(),
+            address = address.trim(),
+            joinDate = joinDate.trim(),
+            taskRateRupiah = taskRateRupiah.coerceAtLeast(0L),
+            version = (existing?.version ?: 0) + 1,
+            updatedAt = now
+        )
+        db.teamDao().upsertEmployee(entity)
+        db.systemDao().insertAuditLog(
+            AuditLogEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                actorUserId = session.userId,
+                actorName = session.fullName,
+                action = if (existing == null) "CREATE_EMPLOYEE" else "UPDATE_EMPLOYEE",
+                targetType = "EMPLOYEE",
+                targetId = entity.id,
+                detail = "${if (existing == null) "Menambah" else "Memperbarui"} data karyawan: ${entity.fullName} (${entity.employeeCode})"
+            )
+        )
+        entity
+    }
+
+    suspend fun updateEmployeePayroll(
+        session: ActiveSession,
+        employeeId: String,
+        employeeName: String,
+        taskRateRupiah: Long,
+        bonusRupiah: Long,
+        deductionRupiah: Long,
+        payrollStatus: String,
+        payrollNote: String
+    ): Result<Unit> = runCatching {
+        require(PermissionEngine.hasPermission(session.role, Permission.MANAGE_PAYROLL)) {
+            "Hanya Owner yang dapat mengelola upah karyawan."
+        }
+        val now = System.currentTimeMillis()
+        val normalizedStatus = if (payrollStatus == "Lunas") "Lunas" else "Belum"
+        val paidAt = if (normalizedStatus == "Lunas") now else null
+        db.teamDao().updatePayroll(
+            employeeId = employeeId,
+            taskRate = taskRateRupiah.coerceAtLeast(0L),
+            bonus = bonusRupiah.coerceAtLeast(0L),
+            deduction = deductionRupiah.coerceAtLeast(0L),
+            status = normalizedStatus,
+            note = payrollNote.trim(),
+            lastPaidAt = paidAt,
+            updatedAt = now
+        )
+        db.systemDao().insertAuditLog(
+            AuditLogEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                actorUserId = session.userId,
+                actorName = session.fullName,
+                action = "UPDATE_PAYROLL",
+                targetType = "EMPLOYEE",
+                targetId = employeeId,
+                detail = "Memperbarui upah $employeeName (status: $normalizedStatus)"
+            )
+        )
     }
 
     fun triggerManualSync() {

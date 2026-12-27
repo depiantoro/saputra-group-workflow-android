@@ -35,7 +35,7 @@ import com.workflow.ops.core.security.PasswordHasher
         AuditLogEntity::class,
         SyncQueueEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class WorkflowDatabase : RoomDatabase() {
@@ -118,10 +118,79 @@ abstract class WorkflowDatabase : RoomDatabase() {
             db.userDao().upsertAll(users)
 
             val employees = listOf(
-                EmployeeEntity("emp-1", DEMO_ORG_ID, "usr-emp-1", "dept-prod", "team-prod-a", "EMP-001", "Rina Lestari", "Operator Produksi", "081200001001"),
-                EmployeeEntity("emp-2", DEMO_ORG_ID, null, "dept-prod", "team-prod-a", "EMP-002", "Dedi Pratama", "Quality Control", "081200001002"),
-                EmployeeEntity("emp-3", DEMO_ORG_ID, null, "dept-wh", "team-wh-a", "EMP-003", "Andi Kurniawan", "Staf Gudang", "081200001003"),
-                EmployeeEntity("emp-4", DEMO_ORG_ID, null, "dept-field", "team-field-a", "EMP-004", "Fajar Nugroho", "Teknisi Lapangan", "081200001004")
+                EmployeeEntity(
+                    id = "emp-1",
+                    organizationId = DEMO_ORG_ID,
+                    userId = "usr-emp-1",
+                    departmentId = "dept-prod",
+                    teamId = "team-prod-a",
+                    employeeCode = "EMP-001",
+                    fullName = "Rina Lestari",
+                    position = "Operator Produksi",
+                    phone = "081200001001",
+                    idType = "KTP",
+                    idNumber = "3201000000000001",
+                    address = "Jl. Merdeka No. 12, Bekasi",
+                    joinDate = "2024-03-01",
+                    taskRateRupiah = 75_000L,
+                    bonusRupiah = 50_000L,
+                    payrollStatus = "Belum",
+                    payrollNote = "Data contoh lokal"
+                ),
+                EmployeeEntity(
+                    id = "emp-2",
+                    organizationId = DEMO_ORG_ID,
+                    userId = null,
+                    departmentId = "dept-prod",
+                    teamId = "team-prod-a",
+                    employeeCode = "EMP-002",
+                    fullName = "Dedi Pratama",
+                    position = "Quality Control",
+                    phone = "081200001002",
+                    idType = "KTP",
+                    idNumber = "3201000000000002",
+                    address = "Jl. Sudirman No. 45, Bekasi",
+                    joinDate = "2024-06-15",
+                    taskRateRupiah = 85_000L,
+                    payrollStatus = "Belum"
+                ),
+                EmployeeEntity(
+                    id = "emp-3",
+                    organizationId = DEMO_ORG_ID,
+                    userId = null,
+                    departmentId = "dept-wh",
+                    teamId = "team-wh-a",
+                    employeeCode = "EMP-003",
+                    fullName = "Andi Kurniawan",
+                    position = "Staf Gudang",
+                    phone = "081200001003",
+                    idType = "SIM",
+                    idNumber = "900100000003",
+                    address = "Jl. Raya Industri No. 8, Cikarang",
+                    joinDate = "2025-01-10",
+                    taskRateRupiah = 65_000L,
+                    payrollStatus = "Lunas",
+                    lastPaidAt = now - day
+                ),
+                EmployeeEntity(
+                    id = "emp-4",
+                    organizationId = DEMO_ORG_ID,
+                    userId = null,
+                    departmentId = "dept-field",
+                    teamId = "team-field-a",
+                    employeeCode = "EMP-004",
+                    fullName = "Fajar Nugroho",
+                    position = "Teknisi Lapangan",
+                    phone = "081200001004",
+                    idType = "KTP",
+                    idNumber = "3201000000000004",
+                    address = "Jl. Pahlawan No. 21, Depok",
+                    joinDate = "2025-02-01",
+                    taskRateRupiah = 90_000L,
+                    deductionRupiah = 20_000L,
+                    payrollStatus = "Belum",
+                    payrollNote = "Potongan keterlambatan"
+                )
             )
             db.teamDao().upsertEmployees(employees)
 
@@ -205,6 +274,17 @@ abstract class WorkflowDatabase : RoomDatabase() {
                     TaskChecklistEntity("chk-1", DEMO_ORG_ID, "tsk-1", "Siapkan bahan baku batch #104", true, 1),
                     TaskChecklistEntity("chk-2", DEMO_ORG_ID, "tsk-1", "Jalankan pemeriksaan kualitas sampel awal", true, 2),
                     TaskChecklistEntity("chk-3", DEMO_ORG_ID, "tsk-1", "Foto lembar kerja harian & scan OCR", false, 3)
+                )
+            )
+
+            db.taskDao().insertAssignments(
+                listOf(
+                    TaskAssignmentEntity("asg-1", DEMO_ORG_ID, "tsk-1", "emp-1", "team-prod-a", "usr-owner-1"),
+                    TaskAssignmentEntity("asg-2", DEMO_ORG_ID, "tsk-1", "emp-2", "team-prod-a", "usr-owner-1"),
+                    TaskAssignmentEntity("asg-3", DEMO_ORG_ID, "tsk-2", "emp-3", "team-wh-a", "usr-owner-1"),
+                    TaskAssignmentEntity("asg-4", DEMO_ORG_ID, "tsk-3", "emp-4", "team-field-a", "usr-owner-1"),
+                    TaskAssignmentEntity("asg-5", DEMO_ORG_ID, "tsk-4", "emp-1", "team-prod-a", "usr-owner-1"),
+                    TaskAssignmentEntity("asg-6", DEMO_ORG_ID, "tsk-4", "emp-3", "team-wh-a", "usr-owner-1")
                 )
             )
 

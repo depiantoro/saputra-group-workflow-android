@@ -28,17 +28,22 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.workflow.ops.WorkflowApplication
 import com.workflow.ops.core.common.IdGenerator
+import com.workflow.ops.core.common.PayrollCalculator
 import com.workflow.ops.core.common.ReportMethod
 import com.workflow.ops.core.common.SyncStatus
 import com.workflow.ops.core.common.UserRole
 import com.workflow.ops.core.database.AuditLogEntity
 import com.workflow.ops.core.database.WorkflowDatabase
+import com.workflow.ops.core.security.Permission
+import com.workflow.ops.core.security.PermissionEngine
 import com.workflow.ops.ui.screens.AccessControlScreen
 import com.workflow.ops.ui.screens.AnalyticsScreen
 import com.workflow.ops.ui.screens.AuditLogScreen
+import com.workflow.ops.ui.screens.EmployeeFormScreen
 import com.workflow.ops.ui.screens.LoginScreen
 import com.workflow.ops.ui.screens.NotificationsScreen
 import com.workflow.ops.ui.screens.OrganizationStructureScreen
+import com.workflow.ops.ui.screens.PayrollScreen
 import com.workflow.ops.ui.screens.PendingOcrPayload
 import com.workflow.ops.ui.screens.RecoveryScreen
 import com.workflow.ops.ui.screens.ReportApprovalScreen
@@ -73,6 +78,7 @@ fun WorkflowNavHost(app: WorkflowApplication) {
     val orgId = session?.organizationId ?: WorkflowDatabase.DEMO_ORG_ID
     val org by app.database.organizationDao().observeOrganization(orgId).collectAsState(initial = null)
     val tasks by app.database.taskDao().observeTasks(orgId).collectAsState(initial = emptyList())
+    val taskAssignments by app.database.taskDao().observeAllAssignments(orgId).collectAsState(initial = emptyList())
     val reports by app.database.reportDao().observeReports(orgId).collectAsState(initial = emptyList())
     val departments by app.database.teamDao().observeDepartments(orgId).collectAsState(initial = emptyList())
     val teams by app.database.teamDao().observeTeams(orgId).collectAsState(initial = emptyList())
@@ -81,6 +87,12 @@ fun WorkflowNavHost(app: WorkflowApplication) {
     val notifications by app.database.systemDao().observeNotifications(orgId).collectAsState(initial = emptyList())
     val auditLogs by app.database.systemDao().observeAuditLogs(orgId).collectAsState(initial = emptyList())
     val syncQueue by app.database.systemDao().observeSyncQueue(orgId).collectAsState(initial = emptyList())
+
+    val payrollSummaries = remember(employees, tasks, taskAssignments) {
+        employees.map { PayrollCalculator.calculate(it, tasks, taskAssignments) }
+    }
+    val totalPayrollRupiah = remember(payrollSummaries) { payrollSummaries.sumOf { it.totalWageRupiah } }
+    val unpaidEmployeeCount = remember(employees) { employees.count { it.payrollStatus != "Lunas" } }
 
     var pendingPhoto by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingOcr by remember { mutableStateOf<PendingOcrPayload?>(null) }
@@ -197,7 +209,10 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                         onOpenOcrScanner = { navController.navigate(Routes.REPORT_OCR_SCAN) },
                         onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                         onOpenSyncStatus = { navController.navigate(Routes.SYNC_STATUS) },
-                        onOpenCreateTask = { navController.navigate(Routes.TASK_CREATE) }
+                        onOpenCreateTask = { navController.navigate(Routes.TASK_CREATE) },
+                        totalPayrollRupiah = totalPayrollRupiah,
+                        unpaidEmployeeCount = unpaidEmployeeCount,
+                        onOpenPayroll = { navController.navigate(Routes.PAYROLL) }
                     )
                 }
             }
@@ -224,7 +239,10 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                     onBack = { navController.popBackStack() },
                     onOpenAssign = { navController.navigate(Routes.taskAssign(it)) },
                     onOpenChecklist = { navController.navigate(Routes.taskChecklist(it)) },
-                    onCreateReportForTask = { navController.navigate(Routes.REPORT_FORM) }
+                    onCreateReportForTask = { navController.navigate(Routes.REPORT_FORM) },
+                    onUpdateTaskImage = { id, imgPath, imgName ->
+                        app.repository.updateTaskImage(active, id, imgPath, imgName)
+                    }
                 )
             }
 
@@ -232,8 +250,9 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                 val active = session ?: return@composable
                 TaskCreateScreen(
                     departments = departments,
+                    canAddTaskImage = PermissionEngine.hasPermission(active.role, Permission.ADD_TASK_IMAGE),
                     onBack = { navController.popBackStack() },
-                    onSubmit = { title, instruction, deptId, domain, location, priority ->
+                    onSubmit = { title, instruction, deptId, domain, location, priority, imgPath, imgName ->
                         app.repository.createTask(
                             session = active,
                             title = title,
@@ -242,7 +261,9 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                             workDomain = domain,
                             location = location,
                             priority = priority,
-                            dueAt = System.currentTimeMillis() + 2L * 24 * 60 * 60 * 1000
+                            dueAt = System.currentTimeMillis() + 2L * 24 * 60 * 60 * 1000,
+                            imagePath = imgPath,
+                            imageFileName = imgName
                         )
                     },
                     onCreated = { id ->
@@ -279,19 +300,85 @@ fun WorkflowNavHost(app: WorkflowApplication) {
             }
 
             composable(Routes.TEAM_LIST) {
+                val active = session ?: return@composable
                 TeamListScreen(
                     employees = employees,
                     departments = departments,
+                    canManageEmployees = PermissionEngine.hasPermission(active.role, Permission.MANAGE_USERS),
+                    canViewPayroll = PermissionEngine.hasPermission(active.role, Permission.VIEW_PAYROLL),
                     onOpenEmployee = { navController.navigate(Routes.teamDetail(it)) },
-                    onOpenOrgStructure = { navController.navigate(Routes.TEAM_ORG) }
+                    onOpenOrgStructure = { navController.navigate(Routes.TEAM_ORG) },
+                    onAddEmployee = { navController.navigate(Routes.TEAM_CREATE) },
+                    onOpenPayroll = { navController.navigate(Routes.PAYROLL) }
                 )
             }
 
             composable(Routes.TEAM_DETAIL) { backStack ->
+                val active = session ?: return@composable
                 val empId = backStack.arguments?.getString("employeeId").orEmpty()
                 val emp = employees.firstOrNull { it.id == empId }
                 val deptName = departments.firstOrNull { it.id == emp?.departmentId }?.name ?: "Divisi"
-                TeamDetailScreen(employee = emp, departmentName = deptName, onBack = { navController.popBackStack() })
+                val empPayroll = emp?.let { e -> payrollSummaries.firstOrNull { it.employee.id == e.id } }
+                TeamDetailScreen(
+                    employee = emp,
+                    departmentName = deptName,
+                    canManageEmployees = PermissionEngine.hasPermission(active.role, Permission.MANAGE_USERS),
+                    canViewPayroll = PermissionEngine.hasPermission(active.role, Permission.VIEW_PAYROLL),
+                    payrollSummary = empPayroll,
+                    onBack = { navController.popBackStack() },
+                    onEditEmployee = { navController.navigate(Routes.teamEdit(it)) },
+                    onOpenPayroll = { navController.navigate(Routes.PAYROLL) }
+                )
+            }
+
+            composable(Routes.TEAM_CREATE) {
+                val active = session ?: return@composable
+                EmployeeFormScreen(
+                    existing = null,
+                    departments = departments,
+                    onBack = { navController.popBackStack() },
+                    onSave = { code, name, pos, deptId, phone, st, idType, idNo, idPhoto, profPhoto, addr, joinDate, rate ->
+                        app.repository.saveEmployee(
+                            active, null, code, name, pos, deptId, phone, st, idType, idNo, idPhoto, profPhoto, addr, joinDate, rate
+                        )
+                    },
+                    onSaved = { empId ->
+                        navController.navigate(Routes.teamDetail(empId)) {
+                            popUpTo(Routes.TEAM_CREATE) { inclusive = true }
+                        }
+                    }
+                )
+            }
+
+            composable(Routes.TEAM_EDIT) { backStack ->
+                val active = session ?: return@composable
+                val empId = backStack.arguments?.getString("employeeId").orEmpty()
+                val existing = employees.firstOrNull { it.id == empId }
+                EmployeeFormScreen(
+                    existing = existing,
+                    departments = departments,
+                    onBack = { navController.popBackStack() },
+                    onSave = { code, name, pos, deptId, phone, st, idType, idNo, idPhoto, profPhoto, addr, joinDate, rate ->
+                        app.repository.saveEmployee(
+                            active, existing, code, name, pos, deptId, phone, st, idType, idNo, idPhoto, profPhoto, addr, joinDate, rate
+                        )
+                    },
+                    onSaved = { navController.popBackStack() }
+                )
+            }
+
+            composable(Routes.PAYROLL) {
+                val active = session ?: return@composable
+                PayrollScreen(
+                    employees = employees,
+                    tasks = tasks,
+                    assignments = taskAssignments,
+                    canManagePayroll = PermissionEngine.hasPermission(active.role, Permission.MANAGE_PAYROLL),
+                    onBack = { navController.popBackStack() },
+                    onUpdatePayroll = { empId, empName, rate, bonus, deduction, st, note ->
+                        app.repository.updateEmployeePayroll(active, empId, empName, rate, bonus, deduction, st, note)
+                    }
+                )
             }
 
             composable(Routes.TEAM_ORG) {

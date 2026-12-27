@@ -1,8 +1,13 @@
 package com.workflow.ops
 
 import com.workflow.ops.core.common.IdGenerator
+import com.workflow.ops.core.common.PayrollCalculator
 import com.workflow.ops.core.common.ReportStatus
+import com.workflow.ops.core.common.TaskStatus
 import com.workflow.ops.core.common.UserRole
+import com.workflow.ops.core.database.EmployeeEntity
+import com.workflow.ops.core.database.TaskAssignmentEntity
+import com.workflow.ops.core.database.TaskEntity
 import com.workflow.ops.core.ocr.OcrFieldMapper
 import com.workflow.ops.core.security.PasswordHasher
 import com.workflow.ops.core.security.Permission
@@ -75,5 +80,64 @@ class PermissionAndSyncUnitTest {
         assertEquals("Tidak ada", mapped.obstacle)
         assertEquals("Selesai tepat waktu", mapped.extraNote)
         assertTrue(mapped.qualityWarning?.contains("Wajib diperiksa") == true)
+    }
+
+    @Test
+    fun userRole_shortCodesMatchOwnerApprovedAbbreviations() {
+        assertEquals("OWN", UserRole.OWNER.shortCode)
+        assertEquals("ADM", UserRole.ADMIN.shortCode)
+        assertEquals("SPV", UserRole.SUPERVISOR.shortCode)
+        assertEquals("KRY", UserRole.KARYAWAN.shortCode)
+    }
+
+    @Test
+    fun ownerOnlyPermissions_restrictTaskImageAndPayroll() {
+        assertTrue(PermissionEngine.hasPermission(UserRole.OWNER, Permission.ADD_TASK_IMAGE))
+        assertTrue(PermissionEngine.hasPermission(UserRole.OWNER, Permission.VIEW_PAYROLL))
+        assertTrue(PermissionEngine.hasPermission(UserRole.OWNER, Permission.MANAGE_PAYROLL))
+
+        listOf(UserRole.ADMIN, UserRole.SUPERVISOR, UserRole.KARYAWAN).forEach { role ->
+            assertFalse(PermissionEngine.hasPermission(role, Permission.ADD_TASK_IMAGE))
+            assertFalse(PermissionEngine.hasPermission(role, Permission.VIEW_PAYROLL))
+            assertFalse(PermissionEngine.hasPermission(role, Permission.MANAGE_PAYROLL))
+        }
+    }
+
+    @Test
+    fun payrollCalculator_countsDistinctCompletedTasksWithBonusAndDeduction() {
+        val emp = EmployeeEntity(
+            id = "e1",
+            organizationId = "org1",
+            departmentId = "d1",
+            employeeCode = "EMP-001",
+            fullName = "Rina",
+            position = "Operator",
+            taskRateRupiah = 75_000L,
+            bonusRupiah = 50_000L,
+            deductionRupiah = 20_000L
+        )
+        val tasks = listOf(
+            TaskEntity("t1", "org1", null, "d1", "A", "", "", "", TaskStatus.COMPLETED.name, "Sedang", 100, 0L, null, null, "u1", 1, 0L, "u1"),
+            TaskEntity("t2", "org1", null, "d1", "B", "", "", "", TaskStatus.COMPLETED.name, "Sedang", 100, 0L, null, null, "u1", 1, 0L, "u1"),
+            TaskEntity("t3", "org1", null, "d1", "C", "", "", "", TaskStatus.IN_PROGRESS.name, "Sedang", 50, 0L, null, null, "u1", 1, 0L, "u1")
+        )
+        val assignments = listOf(
+            TaskAssignmentEntity("a1", "org1", "t1", "e1", null, "u1"),
+            TaskAssignmentEntity("a2", "org1", "t1", "e1", null, "u1"), // duplicate should count once
+            TaskAssignmentEntity("a3", "org1", "t2", "e1", null, "u1"),
+            TaskAssignmentEntity("a4", "org1", "t3", "e1", null, "u1")  // not completed
+        )
+
+        val summary = PayrollCalculator.calculate(emp, tasks, assignments)
+        assertEquals(2, summary.completedTaskCount)
+        assertEquals(150_000L, summary.baseWageRupiah)
+        assertEquals(180_000L, summary.totalWageRupiah)
+    }
+
+    @Test
+    fun maskIdNumber_hidesAllExceptLastFourDigits() {
+        assertEquals("************0001", PayrollCalculator.maskIdNumber("3201000000000001"))
+        assertEquals("-", PayrollCalculator.maskIdNumber(""))
+        assertEquals("****", PayrollCalculator.maskIdNumber("1234"))
     }
 }

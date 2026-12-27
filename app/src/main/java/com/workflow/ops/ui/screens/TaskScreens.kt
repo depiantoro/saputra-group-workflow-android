@@ -1,6 +1,12 @@
 package com.workflow.ops.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,8 +23,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -32,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,7 +53,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.workflow.ops.core.common.LocalImageHelper
 import com.workflow.ops.core.common.TaskStatus
 import com.workflow.ops.core.common.WorkDomain
 import com.workflow.ops.core.database.DepartmentEntity
@@ -62,6 +77,7 @@ import com.workflow.ops.core.security.ActiveSession
 import com.workflow.ops.core.security.Permission
 import com.workflow.ops.core.security.PermissionEngine
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -164,9 +180,59 @@ fun TaskDetailScreen(
     onBack: () -> Unit,
     onOpenAssign: (String) -> Unit,
     onOpenChecklist: (String) -> Unit,
-    onCreateReportForTask: () -> Unit
+    onCreateReportForTask: () -> Unit,
+    onUpdateTaskImage: suspend (taskId: String, imagePath: String?, imageFileName: String?) -> Result<Unit> = { _, _, _ -> Result.success(Unit) }
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val dateFmt = remember { SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")) }
+    val canEditImage = PermissionEngine.hasPermission(session.role, Permission.ADD_TASK_IMAGE)
+    val taskBitmap = remember(task?.imagePath) { LocalImageHelper.loadImageBitmap(task?.imagePath, 1024) }
+    var showFullImage by remember { mutableStateOf(false) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var imageNotice by remember { mutableStateOf<String?>(null) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val tId = task?.id ?: return@rememberLauncherForActivityResult
+        if (uri != null) {
+            LocalImageHelper.copyUriToInternalMedia(context, uri, "tasks", "task")
+                .onSuccess { (path, name) ->
+                    scope.launch {
+                        onUpdateTaskImage(tId, path, name)
+                            .onSuccess { imageNotice = "Gambar tugas diperbarui." }
+                            .onFailure { imageNotice = it.message }
+                    }
+                }
+                .onFailure { imageNotice = it.message }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val tId = task?.id ?: return@rememberLauncherForActivityResult
+        val file = pendingCameraFile
+        if (ok && file != null) {
+            LocalImageHelper.copyFileToInternalMedia(context, file, "tasks", "task")
+                .onSuccess { (path, name) ->
+                    scope.launch {
+                        onUpdateTaskImage(tId, path, name)
+                            .onSuccess { imageNotice = "Foto tugas berhasil disimpan." }
+                            .onFailure { imageNotice = it.message }
+                    }
+                }
+                .onFailure { imageNotice = it.message }
+        }
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val (file, uri) = LocalImageHelper.createCameraOutput(context, "task")
+            pendingCameraFile = file
+            cameraLauncher.launch(uri)
+        } else {
+            imageNotice = "Izin kamera ditolak."
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -233,6 +299,86 @@ fun TaskDetailScreen(
                 }
             }
 
+            if (taskBitmap != null || canEditImage) {
+                Card(
+                    shape = RoundedCornerShape(WorkflowSpacing.CardRadius),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(WorkflowSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)
+                    ) {
+                        Text("Gambar Instruksi Tugas", style = MaterialTheme.typography.titleMedium)
+                        if (taskBitmap != null) {
+                            Image(
+                                bitmap = taskBitmap,
+                                contentDescription = "Gambar instruksi ${task.title}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(200.dp)
+                                    .clip(RoundedCornerShape(WorkflowSpacing.ButtonRadius))
+                                    .clickable { showFullImage = true }
+                            )
+                            Text(
+                                text = "Ketuk gambar untuk memperbesar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Text(
+                                text = "Belum ada gambar instruksi. Khusus Owner dapat melampirkan foto referensi untuk karyawan.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (canEditImage) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)) {
+                                SecondaryButton(
+                                    text = "Galeri",
+                                    icon = Icons.Outlined.PhotoLibrary,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { galleryLauncher.launch("image/*") }
+                                )
+                                SecondaryButton(
+                                    text = "Kamera",
+                                    icon = Icons.Outlined.AddAPhoto,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val granted = ContextCompat.checkSelfPermission(
+                                            context, Manifest.permission.CAMERA
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (granted) {
+                                            val (file, uri) = LocalImageHelper.createCameraOutput(context, "task")
+                                            pendingCameraFile = file
+                                            cameraLauncher.launch(uri)
+                                        } else {
+                                            cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                                        }
+                                    }
+                                )
+                            }
+                            if (!task.imagePath.isNullOrBlank()) {
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        onUpdateTaskImage(task.id, null, null)
+                                            .onSuccess { imageNotice = "Gambar tugas dihapus." }
+                                            .onFailure { imageNotice = it.message }
+                                    }
+                                }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = null)
+                                    Spacer(Modifier.padding(start = 4.dp))
+                                    Text("Hapus Gambar", color = BrandTokens.StatusDanger)
+                                }
+                            }
+                        }
+                        if (imageNotice != null) {
+                            Text(imageNotice!!, style = MaterialTheme.typography.bodyMedium, color = BrandTokens.StatusInfo)
+                        }
+                    }
+                }
+            }
+
             PrimaryButton(
                 text = "Buat Laporan Pekerjaan",
                 modifier = Modifier.fillMaxWidth(),
@@ -254,6 +400,25 @@ fun TaskDetailScreen(
             }
         }
     }
+
+    if (showFullImage && taskBitmap != null) {
+        AlertDialog(
+            onDismissRequest = { showFullImage = false },
+            confirmButton = { TextButton(onClick = { showFullImage = false }) { Text("Tutup") } },
+            title = { Text("Gambar Tugas") },
+            text = {
+                Image(
+                    bitmap = taskBitmap,
+                    contentDescription = "Gambar instruksi penuh",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .clip(RoundedCornerShape(WorkflowSpacing.ButtonRadius))
+                )
+            }
+        )
+    }
 }
 
 // TASK-03: Tambah Pekerjaan
@@ -261,18 +426,68 @@ fun TaskDetailScreen(
 @Composable
 fun TaskCreateScreen(
     departments: List<DepartmentEntity>,
+    canAddTaskImage: Boolean = false,
     onBack: () -> Unit,
-    onSubmit: suspend (title: String, instruction: String, deptId: String, domain: String, location: String, priority: String) -> Result<TaskEntity>,
+    onSubmit: suspend (
+        title: String,
+        instruction: String,
+        deptId: String,
+        domain: String,
+        location: String,
+        priority: String,
+        imagePath: String?,
+        imageFileName: String?
+    ) -> Result<TaskEntity>,
     onCreated: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var instruction by remember { mutableStateOf("") }
     var location by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf("Sedang") }
     var selectedDeptId by remember(departments) { mutableStateOf(departments.firstOrNull()?.id.orEmpty()) }
     var selectedDomain by remember { mutableStateOf(WorkDomain.MANUFACTURING.label) }
+    var imagePath by remember { mutableStateOf<String?>(null) }
+    var imageFileName by remember { mutableStateOf<String?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val previewBitmap = remember(imagePath) { LocalImageHelper.loadImageBitmap(imagePath, 768) }
+
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            LocalImageHelper.copyUriToInternalMedia(context, uri, "tasks", "task")
+                .onSuccess { (path, name) ->
+                    imagePath = path
+                    imageFileName = name
+                    error = null
+                }
+                .onFailure { error = it.message }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val file = pendingCameraFile
+        if (ok && file != null) {
+            LocalImageHelper.copyFileToInternalMedia(context, file, "tasks", "task")
+                .onSuccess { (path, name) ->
+                    imagePath = path
+                    imageFileName = name
+                    error = null
+                }
+                .onFailure { error = it.message }
+        }
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val (file, uri) = LocalImageHelper.createCameraOutput(context, "task")
+            pendingCameraFile = file
+            cameraLauncher.launch(uri)
+        } else {
+            error = "Izin kamera ditolak."
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -316,6 +531,60 @@ fun TaskCreateScreen(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(WorkflowSpacing.ButtonRadius)
             )
+            if (canAddTaskImage) {
+                Card(
+                    shape = RoundedCornerShape(WorkflowSpacing.CardRadius),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(WorkflowSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)
+                    ) {
+                        Text("Gambar Instruksi Tugas (Khusus Owner)", style = MaterialTheme.typography.titleMedium)
+                        if (previewBitmap != null) {
+                            Image(
+                                bitmap = previewBitmap,
+                                contentDescription = "Pratinjau gambar tugas",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp)
+                                    .clip(RoundedCornerShape(WorkflowSpacing.ButtonRadius))
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)) {
+                            SecondaryButton(
+                                text = "Galeri",
+                                icon = Icons.Outlined.PhotoLibrary,
+                                modifier = Modifier.weight(1f),
+                                onClick = { galleryLauncher.launch("image/*") }
+                            )
+                            SecondaryButton(
+                                text = "Kamera",
+                                icon = Icons.Outlined.AddAPhoto,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context, Manifest.permission.CAMERA
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        val (file, uri) = LocalImageHelper.createCameraOutput(context, "task")
+                                        pendingCameraFile = file
+                                        cameraLauncher.launch(uri)
+                                    } else {
+                                        cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                                    }
+                                }
+                            )
+                        }
+                        if (imagePath != null) {
+                            TextButton(onClick = { imagePath = null; imageFileName = null }) {
+                                Text("Hapus Gambar", color = BrandTokens.StatusDanger)
+                            }
+                        }
+                    }
+                }
+            }
             Text("Jenis Pekerjaan", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)) {
                 WorkDomain.entries.take(3).forEach { domain ->
@@ -350,7 +619,9 @@ fun TaskCreateScreen(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     scope.launch {
-                        val res = onSubmit(title, instruction, selectedDeptId, selectedDomain, location, priority)
+                        val res = onSubmit(
+                            title, instruction, selectedDeptId, selectedDomain, location, priority, imagePath, imageFileName
+                        )
                         res.onSuccess { onCreated(it.id) }.onFailure { error = it.message }
                     }
                 }

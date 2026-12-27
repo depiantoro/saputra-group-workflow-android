@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PendingActions
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -46,6 +47,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.workflow.ops.R
+import com.workflow.ops.core.common.PayrollCalculator
 import com.workflow.ops.core.common.ReportStatus
 import com.workflow.ops.core.common.TaskStatus
 import com.workflow.ops.core.common.UserRole
@@ -87,7 +89,10 @@ fun RoleDashboardScreen(
     onOpenOcrScanner: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenSyncStatus: () -> Unit,
-    onOpenCreateTask: () -> Unit
+    onOpenCreateTask: () -> Unit,
+    totalPayrollRupiah: Long = 0L,
+    unpaidEmployeeCount: Int = 0,
+    onOpenPayroll: () -> Unit = {}
 ) {
     var selectedDept by remember { mutableStateOf("Semua Divisi") }
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -294,6 +299,49 @@ fun RoleDashboardScreen(
                             icon = Icons.Outlined.QrCodeScanner,
                             onClick = onOpenOcrScanner,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Owner-only payroll quick card
+        if (session.role == UserRole.OWNER) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(WorkflowSpacing.CardRadius),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(WorkflowSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Total Upah Semua Karyawan", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = PayrollCalculator.formatRupiah(totalPayrollRupiah),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "$unpaidEmployeeCount karyawan belum lunas • hitung otomatis dari tugas selesai",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        SecondaryButton(
+                            text = "Cek Upah Semua Karyawan",
+                            icon = Icons.Outlined.Payments,
+                            onClick = onOpenPayroll,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

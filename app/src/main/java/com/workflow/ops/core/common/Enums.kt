@@ -1,10 +1,10 @@
 package com.workflow.ops.core.common
 
-enum class UserRole(val level: Int, val label: String) {
-    OWNER(1, "Owner"),
-    ADMIN(2, "Admin"),
-    SUPERVISOR(3, "Supervisor"),
-    KARYAWAN(4, "Karyawan");
+enum class UserRole(val level: Int, val label: String, val shortCode: String) {
+    OWNER(1, "Owner", "OWN"),
+    ADMIN(2, "Admin", "ADM"),
+    SUPERVISOR(3, "Supervisor", "SPV"),
+    KARYAWAN(4, "Karyawan", "KRY");
 
     companion object {
         fun fromName(name: String): UserRole = entries.firstOrNull { it.name == name } ?: KARYAWAN

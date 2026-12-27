@@ -22,10 +22,13 @@ object Routes {
     const val TASK_ASSIGN = "task_04_assign/{taskId}"
     const val TASK_CHECKLIST = "task_05_checklist/{taskId}"
 
-    // Team
+    // Team & Payroll
     const val TEAM_LIST = "team_01_list"
     const val TEAM_DETAIL = "team_02_detail/{employeeId}"
     const val TEAM_ORG = "team_03_org"
+    const val TEAM_CREATE = "team_04_create"
+    const val TEAM_EDIT = "team_04_edit/{employeeId}"
+    const val PAYROLL = "payroll_01_list"
 
     // Reports
     const val REPORT_LIST = "report_list"
@@ -48,6 +51,7 @@ object Routes {
     fun taskAssign(taskId: String) = "task_04_assign/$taskId"
     fun taskChecklist(taskId: String) = "task_05_checklist/$taskId"
     fun teamDetail(employeeId: String) = "team_02_detail/$employeeId"
+    fun teamEdit(employeeId: String) = "team_04_edit/$employeeId"
     fun reportDetail(reportId: String) = "report_05_detail/$reportId"
     fun reportApproval(reportId: String) = "report_06_approval/$reportId"
 }
