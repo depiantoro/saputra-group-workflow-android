@@ -123,7 +123,10 @@ fun WorkflowNavHost(app: WorkflowApplication) {
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
-    val showBottomBar = session != null && bottomTabs.any { it.route == currentRoute }
+    // Bar tetap tampil di semua rute dashboard (walau beda dari peran) dan di layar Atur.
+    val dashRoutes = listOf(Routes.DASH_OWNER, Routes.DASH_ADMIN, Routes.DASH_SUPERVISOR, Routes.DASH_EMPLOYEE)
+    val showBottomBar = session != null && (currentRoute in dashRoutes ||
+        currentRoute == Routes.SETTINGS || bottomTabs.any { it.route == currentRoute })
 
     Scaffold(
         bottomBar = {
@@ -131,7 +134,8 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                 NavigationBar {
                     bottomTabs.forEach { tab ->
                         NavigationBarItem(
-                            selected = currentRoute == tab.route,
+                            selected = currentRoute == tab.route ||
+                                (tab.route == dashboardRoute && currentRoute in dashRoutes),
                             onClick = {
                                 navController.navigate(tab.route) {
                                     launchSingleTop = true
