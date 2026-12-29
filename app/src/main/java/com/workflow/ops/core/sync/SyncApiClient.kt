@@ -1,81 +1,99 @@
 package com.workflow.ops.core.sync
 
-import com.workflow.ops.core.database.SyncQueueEntity
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
-data class RemoteSyncResult(
-    val idempotencyKey: String,
-    val status: String,
-    val message: String
-)
+data class CloudUser(val id: String, val fullName: String, val role: String, val departmentId: String?)
 
-/**
- * Lightweight stdlib HTTP client for FastAPI POST /sync/batch (zero extra APK dependencies).
- * Configured via baseUrl + bearerToken once the backend is deployed.
- */
-object SyncApiClient {
-    fun pushBatch(
-        baseUrl: String,
-        bearerToken: String,
-        items: List<SyncQueueEntity>,
-        timeoutMs: Int = 15_000
-    ): Result<List<RemoteSyncResult>> = runCatching {
-        val endpoint = URL("${baseUrl.trimEnd('/')}/sync/batch")
-        val body = JSONObject().apply {
-            put("items", JSONArray().apply {
-                items.forEach { item ->
-                    put(JSONObject().apply {
-                        put("entity_type", item.entityType)
-                        put("entity_id", item.entityId)
-                        put("operation", item.operation)
-                        put("payload_version", item.payloadVersion)
-                        put("idempotency_key", item.idempotencyKey)
-                        put("payload", JSONObject())
-                    })
-                }
-            })
-        }
+/** Klien Supabase (Auth + REST). Publishable key aman ditanam; akses dibatasi RLS. */
+object SupabaseApi {
+    private const val BASE = "https://efkatkefvdbykbuszxon.supabase.co"
+    private const val KEY = "sb_publishable_GB7Kk3UUMLyzz09mlSuNOw_iXUaUcf5"
 
-        val conn = (endpoint.openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = timeoutMs
-            readTimeout = timeoutMs
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            setRequestProperty("Authorization", "Bearer $bearerToken")
-        }
+    private fun prefs(context: Context) = context.getSharedPreferences("cloud_auth", Context.MODE_PRIVATE)
 
+    private fun http(method: String, path: String, token: String?, body: String? = null, prefer: String? = null): String {
+        val conn = URL(BASE + path).openConnection() as HttpURLConnection
         try {
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                writer.write(body.toString())
+            conn.requestMethod = method
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 15_000
+            conn.setRequestProperty("apikey", KEY)
+            if (token != null) conn.setRequestProperty("Authorization", "Bearer $token")
+            if (prefer != null) conn.setRequestProperty("Prefer", prefer)
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use(BufferedReader::readText).orEmpty()
-            if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code: $text")
-            }
-            val parsed = JSONObject(text)
-            val arr = parsed.optJSONArray("results") ?: JSONArray()
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    add(
-                        RemoteSyncResult(
-                            idempotencyKey = obj.optString("idempotency_key"),
-                            status = obj.optString("status"),
-                            message = obj.optString("message")
-                        )
-                    )
-                }
-            }
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            check(code in 200..299) { "HTTP $code: $text" }
+            return text
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun saveTokens(context: Context, json: JSONObject) {
+        prefs(context).edit()
+            .putString("access", json.getString("access_token"))
+            .putString("refresh", json.getString("refresh_token"))
+            .putString("uid", json.getJSONObject("user").getString("id"))
+            .apply()
+    }
+
+    private fun profile(token: String, uid: String): CloudUser {
+        val rows = JSONArray(http("GET", "/rest/v1/profiles?select=*&id=eq.$uid", token))
+        check(rows.length() == 1) { "Profil akun tidak ditemukan." }
+        val p = rows.getJSONObject(0)
+        check(p.getBoolean("is_active")) { "Akun belum diaktifkan. Hubungi Owner." }
+        val dept = if (p.isNull("department_id")) null else p.getString("department_id")
+        return CloudUser(uid, p.optString("full_name"), p.getString("role"), dept)
+    }
+
+    suspend fun signIn(context: Context, email: String, password: String): CloudUser = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("email", email).put("password", password).toString()
+        val json = try {
+            JSONObject(http("POST", "/auth/v1/token?grant_type=password", null, body))
+        } catch (e: IllegalStateException) {
+            throw IllegalArgumentException("Email atau kata sandi tidak sesuai.")
+        } catch (e: java.io.IOException) {
+            throw IllegalStateException("Tidak bisa terhubung. Login memerlukan internet.")
+        }
+        val uid = json.getJSONObject("user").getString("id")
+        val user = profile(json.getString("access_token"), uid)
+        saveTokens(context, json)
+        user
+    }
+
+    fun signOut(context: Context) = prefs(context).edit().clear().apply()
+
+    fun userId(context: Context): String? = prefs(context).getString("uid", null)
+
+    /** Perbarui token lalu ambil profil. Dipanggil dari SyncWorker (thread IO). */
+    fun refresh(context: Context): Pair<String, CloudUser>? {
+        val old = prefs(context).getString("refresh", null) ?: return null
+        val body = JSONObject().put("refresh_token", old).toString()
+        val json = JSONObject(http("POST", "/auth/v1/token?grant_type=refresh_token", null, body))
+        saveTokens(context, json)
+        val token = json.getString("access_token")
+        return token to profile(token, json.getJSONObject("user").getString("id"))
+    }
+
+    fun pushReport(token: String, report: JSONObject) {
+        http("POST", "/rest/v1/reports?on_conflict=id", token, report.toString(), "resolution=merge-duplicates,return=minimal")
+    }
+
+    fun fetchReports(token: String): JSONArray {
+        val order = URLEncoder.encode("created_at.desc", "UTF-8")
+        return JSONArray(http("GET", "/rest/v1/reports?select=*&order=$order&limit=200", token))
     }
 }

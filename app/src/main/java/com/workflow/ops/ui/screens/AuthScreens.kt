@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +20,6 @@ import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -40,11 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.workflow.ops.R
-import com.workflow.ops.core.common.UserRole
 import com.workflow.ops.core.designsystem.BrandTokens
 import com.workflow.ops.core.designsystem.PrimaryButton
 import com.workflow.ops.core.designsystem.SecondaryButton
@@ -100,8 +96,8 @@ fun LoginScreen(
     onLoginSuccess: (ActiveSession) -> Unit,
     onForgotPassword: () -> Unit
 ) {
-    var email by remember { mutableStateOf("owner@workflow.local") }
-    var password by remember { mutableStateOf("demo1234") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -192,40 +188,6 @@ fun LoginScreen(
                     ) {
                         Text("Lupa akses / pemulihan akun?")
                     }
-                }
-            }
-
-            Spacer(Modifier.height(WorkflowSpacing.lg))
-            Text(
-                text = "Akun uji lokal (PBKDF2 hashed, kata sandi: demo1234):",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(WorkflowSpacing.xs))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)
-            ) {
-                listOf(
-                    UserRole.OWNER to "owner@workflow.local",
-                    UserRole.ADMIN to "admin@workflow.local",
-                    UserRole.SUPERVISOR to "supervisor@workflow.local",
-                    UserRole.KARYAWAN to "karyawan@workflow.local"
-                ).forEach { (role, demoEmail) ->
-                    FilterChip(
-                        selected = email == demoEmail,
-                        onClick = { email = demoEmail },
-                        modifier = Modifier.weight(1f),
-                        label = {
-                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = role.shortCode,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    )
                 }
             }
         }

@@ -8,83 +8,122 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.workflow.ops.BuildConfig
 import com.workflow.ops.core.common.SyncStatus
+import com.workflow.ops.core.database.ReportEntity
+import com.workflow.ops.core.database.SyncQueueEntity
 import com.workflow.ops.core.database.WorkflowDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
-/**
- * Background WorkManager sync worker.
- * - When SYNC_API_BASE_URL is blank (default offline-first build), items remain honestly PENDING.
- * - Once SYNC_API_BASE_URL and a bearer token are provided, SyncApiClient.pushBatch executes
- *   idempotent sync against FastAPI POST /sync/batch and respects CONFLICT_REVIEW responses.
- */
+/** Kirim laporan milik pengguna ke Supabase, lalu ambil laporan yang boleh ia lihat. */
 class SyncWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val db = WorkflowDatabase.getInstance(applicationContext)
         val pending = db.systemDao().getPendingSyncItems()
-        if (pending.isEmpty()) return Result.success()
 
-        val baseUrl = BuildConfig.SYNC_API_BASE_URL.trim()
-        val token = inputData.getString(KEY_BEARER_TOKEN).orEmpty().trim()
-        if (baseUrl.isBlank() || token.isBlank()) {
-            val note = if (baseUrl.isBlank()) {
-                "Backend server belum dikonfigurasi (mode offline-first)."
-            } else {
-                "Token sesi sinkronisasi belum tersedia. Masuk ulang saat online."
-            }
-            pending.forEach { item ->
-                db.systemDao().updateSyncItem(
-                    id = item.id,
-                    status = SyncStatus.PENDING.name,
-                    retryCount = item.retryCount,
-                    lastError = note,
-                    updatedAt = System.currentTimeMillis()
-                )
-            }
-            return Result.success()
+        suspend fun mark(item: SyncQueueEntity, status: SyncStatus, error: String?) {
+            db.systemDao().updateSyncItem(
+                id = item.id,
+                status = status.name,
+                retryCount = if (error == null) item.retryCount else item.retryCount + 1,
+                lastError = error,
+                updatedAt = System.currentTimeMillis()
+            )
         }
 
-        val remote = SyncApiClient.pushBatch(baseUrl = baseUrl, bearerToken = token, items = pending)
-        val now = System.currentTimeMillis()
-        remote.onSuccess { results ->
-            val byKey = results.associateBy { it.idempotencyKey }
-            pending.forEach { item ->
-                val res = byKey[item.idempotencyKey]
-                val nextStatus = when (res?.status) {
-                    "SYNCED", "DUPLICATE_IGNORED" -> SyncStatus.SYNCED.name
-                    "CONFLICT_REVIEW" -> SyncStatus.CONFLICT_REVIEW.name
-                    else -> SyncStatus.PENDING.name
+        try {
+            val (token, user) = SupabaseApi.refresh(applicationContext)
+                ?: run {
+                    pending.forEach { mark(it, SyncStatus.PENDING, "Masuk ulang untuk sinkronisasi.") }
+                    return@withContext Result.success()
                 }
-                db.systemDao().updateSyncItem(
-                    id = item.id,
-                    status = nextStatus,
-                    retryCount = if (nextStatus == SyncStatus.PENDING.name) item.retryCount + 1 else item.retryCount,
-                    lastError = if (nextStatus == SyncStatus.SYNCED.name) null else res?.message,
-                    updatedAt = now
-                )
-            }
-        }.onFailure { err ->
+
+            var failed = false
             pending.forEach { item ->
-                db.systemDao().updateSyncItem(
-                    id = item.id,
-                    status = SyncStatus.PENDING.name,
-                    retryCount = item.retryCount + 1,
-                    lastError = err.message ?: "Gagal menghubungi server.",
-                    updatedAt = now
-                )
+                val report = if (item.entityType == "REPORT" && item.operation == "CREATE") {
+                    db.reportDao().getReport(item.entityId)
+                } else null
+                if (report == null || report.authorUserId != user.id) {
+                    mark(item, SyncStatus.PENDING, "Belum dikirim: data demo lama atau belum didukung.")
+                } else {
+                    try {
+                        SupabaseApi.pushReport(token, toJson(report, user.departmentId))
+                        db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
+                        mark(item, SyncStatus.SYNCED, null)
+                    } catch (e: Exception) {
+                        failed = true
+                        mark(item, SyncStatus.PENDING, e.message ?: "Gagal mengirim.")
+                    }
+                }
             }
-            return Result.retry()
+
+            val remote = SupabaseApi.fetchReports(token)
+            for (i in 0 until remote.length()) {
+                val row = remote.getJSONObject(i)
+                // Data lokal tidak ditimpa agar status pemeriksaan di HP ini tetap.
+                if (db.reportDao().getReport(row.getString("id")) == null) {
+                    db.reportDao().upsertReport(fromJson(row))
+                }
+            }
+            if (failed) Result.retry() else Result.success()
+        } catch (e: Exception) {
+            pending.forEach { mark(it, SyncStatus.PENDING, e.message ?: "Gagal menghubungi server.") }
+            Result.retry()
         }
-        return Result.success()
+    }
+
+    // Server memakai UTC. SimpleDateFormat dipakai karena minSdk 24.
+    private fun utc() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+    }
+
+    private fun toJson(r: ReportEntity, departmentId: String?) = JSONObject()
+        .put("id", r.id)
+        .put("author_id", r.authorUserId)
+        .put("author_name", r.authorName)
+        .put("department_id", departmentId ?: JSONObject.NULL)
+        .put("report_number", r.reportNumber)
+        .put("method", r.method)
+        .put("activity_summary", r.activitySummary)
+        .put("output_quantity", r.outputQuantity)
+        .put("obstacle_note", r.obstacleNote)
+        .put("extra_note", r.extraNote)
+        .put("status", r.status)
+        .put("created_at", utc().format(Date(r.createdAt)) + "Z")
+
+    private fun fromJson(o: JSONObject): ReportEntity {
+        val created = utc().parse(o.getString("created_at").take(19))?.time ?: System.currentTimeMillis()
+        return ReportEntity(
+            id = o.getString("id"),
+            organizationId = WorkflowDatabase.DEMO_ORG_ID,
+            reportNumber = o.getString("report_number"),
+            departmentId = if (o.isNull("department_id")) "" else o.getString("department_id"),
+            authorUserId = o.getString("author_id"),
+            authorName = o.getString("author_name"),
+            method = o.getString("method"),
+            activitySummary = o.getString("activity_summary"),
+            outputQuantity = o.getString("output_quantity"),
+            obstacleNote = o.getString("obstacle_note"),
+            extraNote = o.getString("extra_note"),
+            status = o.getString("status"),
+            syncStatus = SyncStatus.SYNCED.name,
+            createdAt = created,
+            updatedAt = created,
+            updatedBy = o.getString("author_id")
+        )
     }
 
     companion object {
         private const val UNIQUE_WORK_NAME = "workflow_sync_queue"
-        const val KEY_BEARER_TOKEN = "bearer_token"
 
         fun enqueueSync(context: Context) {
             val request = OneTimeWorkRequestBuilder<SyncWorker>()
@@ -96,7 +135,7 @@ class SyncWorker(
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE_WORK_NAME,
-                ExistingWorkPolicy.KEEP,
+                ExistingWorkPolicy.REPLACE,
                 request
             )
         }

@@ -18,12 +18,14 @@ import com.workflow.ops.core.database.SyncQueueEntity
 import com.workflow.ops.core.database.TaskAssignmentEntity
 import com.workflow.ops.core.database.TaskChecklistEntity
 import com.workflow.ops.core.database.TaskEntity
+import com.workflow.ops.core.database.UserEntity
 import com.workflow.ops.core.database.WorkflowDatabase
 import com.workflow.ops.core.security.ActiveSession
 import com.workflow.ops.core.security.PasswordHasher
 import com.workflow.ops.core.security.Permission
 import com.workflow.ops.core.security.PermissionEngine
 import com.workflow.ops.core.security.SessionManager
+import com.workflow.ops.core.sync.SupabaseApi
 import com.workflow.ops.core.sync.SyncWorker
 
 /**
@@ -39,14 +41,13 @@ class WorkflowRepository(
     }
 
     suspend fun login(email: String, password: String): Result<ActiveSession> = runCatching {
-        val user = db.userDao().findByEmail(email.trim())
-            ?: throw IllegalArgumentException("Akun tidak ditemukan.")
-        if (!user.isActive) {
-            throw IllegalStateException("Akun dinonaktifkan. Hubungi Administrator.")
-        }
-        if (!PasswordHasher.verifyPassword(password, user.passwordHash)) {
-            throw IllegalArgumentException("Email atau kata sandi tidak sesuai.")
-        }
+        val cloud = SupabaseApi.signIn(context, email.trim(), password)
+        val user = UserEntity(
+            cloud.id, WorkflowDatabase.DEMO_ORG_ID,
+            cloud.fullName.ifBlank { email.trim().substringBefore('@') },
+            email.trim().lowercase(), "", cloud.role, cloud.departmentId
+        )
+        db.userDao().upsertAll(listOf(user))
         val role = UserRole.fromName(user.role)
         sessionManager.saveSession(
             userId = user.id,
@@ -68,6 +69,7 @@ class WorkflowRepository(
                 detail = "Masuk sebagai ${role.label}"
             )
         )
+        SyncWorker.enqueueSync(context)
         ActiveSession(
             userId = user.id,
             organizationId = user.organizationId,
@@ -94,6 +96,7 @@ class WorkflowRepository(
                 )
             )
         }
+        SupabaseApi.signOut(context)
         sessionManager.clearSession()
     }
 
