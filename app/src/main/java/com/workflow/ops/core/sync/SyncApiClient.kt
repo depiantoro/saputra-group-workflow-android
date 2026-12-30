@@ -14,7 +14,8 @@ data class CloudUser(val id: String, val fullName: String, val role: String, val
 /** Klien Supabase (Auth + REST). Publishable key aman ditanam; akses dibatasi RLS. */
 object SupabaseApi {
     private const val BASE = "https://efkatkefvdbykbuszxon.supabase.co"
-    private const val KEY = "sb_publishable_GB7Kk3UUMLyzz09mlSuNOw_iXUaUcf5"
+    const val publishableKey = "sb_publishable_GB7Kk3UUMLyzz09mlSuNOw_iXUaUcf5"
+    private const val KEY = publishableKey
 
     private fun prefs(context: Context) = context.getSharedPreferences("cloud_auth", Context.MODE_PRIVATE)
 

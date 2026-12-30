@@ -38,5 +38,7 @@ Kata sandi untuk seluruh akun demo lokal: `demo1234` (disimpan sebagai hash PBKD
 
 ## Catatan Keamanan & Tahap Selanjutnya
 
-- `SyncWorker` belum memanggil server produksi (`backendConfigured = false`) agar aplikasi jujur dan tidak mengklaim tersinkron sebelum backend FastAPI + PostgreSQL (Fase 6) aktif.
-- Validasi RBAC di klien adalah lapisan UX; pada Fase 6 backend **wajib** memvalidasi ulang seluruh izin di server.
+- Android terhubung ke Supabase Auth dan REST untuk login serta sinkronisasi laporan.
+- Kartu analisa AI pemilik memanggil Edge Function `ringkas-laporan` menggunakan access token sesi pengguna.
+- Gunakan publishable key Supabase di aplikasi; jangan menanamkan service role key atau rahasia layanan apa pun.
+- Validasi RBAC di klien adalah lapisan UX; seluruh endpoint Supabase tetap wajib dilindungi RLS dan kebijakan peran server.
