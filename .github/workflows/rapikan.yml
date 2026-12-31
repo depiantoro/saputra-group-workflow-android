@@ -1,0 +1,19 @@
+name: Rapikan file
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  pindah:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd app/src/main/java/com/workflow/ops
+          git mv -f "SyncApiClient (1).kt" core/sync/SyncApiClient.kt
+          git mv -f "SyncWorker (1).kt" core/sync/SyncWorker.kt
+          git mv -f "WorkflowRepository (1).kt" data/WorkflowRepository.kt
+          git mv -f WorkflowDatabase.kt core/database/WorkflowDatabase.kt
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git commit -m "Pindahkan file ke folder yang benar"
+          git push
