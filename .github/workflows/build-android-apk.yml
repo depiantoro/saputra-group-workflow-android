@@ -1,4 +1,4 @@
-name: Build Native Android APK (Saputra Group)
+name: Build ProductionKu Android APK
 
 on:
   workflow_dispatch:
@@ -39,11 +39,14 @@ jobs:
           SYNC_API_BASE_URL: ${{ vars.SYNC_API_BASE_URL }}
         run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
+      - name: Name Debug APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/ProductionKu.apk
+
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: saputra-group-android-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: productionku-android-debug
+          path: app/build/outputs/apk/debug/ProductionKu.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -64,11 +67,15 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
+      - name: Name Signed Release APK
+        if: ${{ env.RELEASE_KEYSTORE_BASE64 != '' }}
+        run: cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/ProductionKu.apk
+
       - name: Upload Signed Release APK (optional)
         if: ${{ env.RELEASE_KEYSTORE_BASE64 != '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: saputra-group-android-release
-          path: app/build/outputs/apk/release/app-release.apk
+          name: productionku-android-release
+          path: app/build/outputs/apk/release/ProductionKu.apk
           if-no-files-found: error
           retention-days: 30

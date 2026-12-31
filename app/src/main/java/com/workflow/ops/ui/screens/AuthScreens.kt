@@ -61,17 +61,17 @@ fun SplashScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White),
+            .background(Color(0xFF090A0D)),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Image(
-                painter = painterResource(id = R.drawable.brand_logo_saputra_group),
-                contentDescription = "Logo Saputra Group",
+                painter = painterResource(id = R.drawable.brand_logo_productionku),
+                contentDescription = "Logo ProductionKu",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth(0.68f)
-                    .height(160.dp)
+                    .height(240.dp)
             )
             Spacer(Modifier.height(WorkflowSpacing.sm))
             Text(
@@ -112,16 +112,15 @@ fun LoginScreen(
         ) {
             Surface(
                 shape = RoundedCornerShape(WorkflowSpacing.CardRadius),
-                color = Color.White,
-                shadowElevation = 2.dp
+                color = Color(0xFF090A0D)
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.brand_logo_saputra_group),
-                    contentDescription = "Logo Saputra Group",
+                    painter = painterResource(id = R.drawable.brand_logo_productionku),
+                    contentDescription = "Logo ProductionKu",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .padding(horizontal = WorkflowSpacing.lg, vertical = WorkflowSpacing.md)
-                        .height(72.dp)
+                        .padding(vertical = WorkflowSpacing.sm)
+                        .size(176.dp)
                 )
             }
             Spacer(Modifier.height(WorkflowSpacing.md))

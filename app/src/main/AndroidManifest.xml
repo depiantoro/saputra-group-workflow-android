@@ -13,9 +13,9 @@
         android:name=".WorkflowApplication"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/brand_logo_productionku"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@drawable/brand_logo_productionku"
         android:supportsRtl="true"
         android:theme="@style/Theme.WorkflowOps">
 

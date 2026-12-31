@@ -145,8 +145,8 @@ fun RoleDashboardScreen(
                         shadowElevation = 1.dp
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.brand_logo_saputra_group),
-                            contentDescription = "Logo Saputra Group",
+                            painter = painterResource(id = R.drawable.brand_logo_productionku),
+                            contentDescription = "Logo ProductionKu",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
