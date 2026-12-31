@@ -542,12 +542,21 @@ fun ImageAttachment(
     fileName: String,
     subtitle: String,
     onClick: (() -> Unit)? = null,
+    imagePath: String? = null,
     modifier: Modifier = Modifier
 ) {
+    var showPreview by remember(imagePath) { mutableStateOf(false) }
+    val thumbnail = remember(imagePath) { LocalImageHelper.loadImageBitmap(imagePath, 512) }
+    val preview = remember(imagePath) { LocalImageHelper.loadImageBitmap(imagePath, 2048) }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it },
+            .let {
+                if (onClick != null || preview != null) {
+                    it.clickable(onClick = onClick ?: { showPreview = true })
+                } else it
+            },
         shape = RoundedCornerShape(WorkflowSpacing.ButtonRadius),
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
@@ -555,13 +564,44 @@ fun ImageAttachment(
             modifier = Modifier.padding(WorkflowSpacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            if (thumbnail != null) {
+                Image(
+                    bitmap = thumbnail,
+                    contentDescription = "Pratinjau $fileName",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(WorkflowSpacing.sm))
+                )
+            } else {
+                Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
             Spacer(Modifier.width(WorkflowSpacing.md))
             Column(modifier = Modifier.weight(1f)) {
                 Text(fileName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    if (showPreview && preview != null) {
+        AlertDialog(
+            onDismissRequest = { showPreview = false },
+            title = { Text(fileName) },
+            text = {
+                Image(
+                    bitmap = preview,
+                    contentDescription = "Bukti laporan $fileName",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(420.dp)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showPreview = false }) { Text("Tutup") }
+            }
+        )
     }
 }
 

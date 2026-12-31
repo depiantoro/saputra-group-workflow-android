@@ -566,7 +566,11 @@ fun ReportDetailScreen(
             if (attachments.isNotEmpty()) {
                 Text("Bukti Terlampir", style = MaterialTheme.typography.titleMedium)
                 attachments.forEach { att ->
-                    ImageAttachment(att.fileName, if (att.isEvidenceLocked) "Bukti asli terkunci" else "Lampiran")
+                    ImageAttachment(
+                        fileName = att.fileName,
+                        subtitle = if (att.isEvidenceLocked) "Bukti asli • Ketuk untuk melihat" else "Ketuk untuk melihat",
+                        imagePath = att.localPath
+                    )
                 }
             }
 
