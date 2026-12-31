@@ -1,0 +1,178 @@
+diff --git a/app/src/main/java/com/workflow/ops/core/sync/SyncApiClient.kt b/app/src/main/java/com/workflow/ops/core/sync/SyncApiClient.kt
+index 2f19a1c..6a65113 100644
+--- a/app/src/main/java/com/workflow/ops/core/sync/SyncApiClient.kt
++++ b/app/src/main/java/com/workflow/ops/core/sync/SyncApiClient.kt
+@@ -99,6 +99,12 @@ object SupabaseApi {
+         return JSONArray(result).length() > 0
+     }
+ 
++    /** Kirim perbaikan laporan oleh pembuatnya. False bila tidak ada baris yang berubah. */
++    fun resubmitReport(token: String, id: String, fields: JSONObject): Boolean {
++        val result = http("PATCH", "/rest/v1/reports?id=eq.$id", token, fields.toString(), "return=representation")
++        return JSONArray(result).length() > 0
++    }
++
+     fun fetchReports(token: String): JSONArray {
+         val order = URLEncoder.encode("created_at.desc", "UTF-8")
+         return JSONArray(http("GET", "/rest/v1/reports?select=*&order=$order&limit=200", token))
+diff --git a/app/src/main/java/com/workflow/ops/core/sync/SyncWorker.kt b/app/src/main/java/com/workflow/ops/core/sync/SyncWorker.kt
+index 2b7a9e6..d26c23a 100644
+--- a/app/src/main/java/com/workflow/ops/core/sync/SyncWorker.kt
++++ b/app/src/main/java/com/workflow/ops/core/sync/SyncWorker.kt
+@@ -63,6 +63,21 @@ class SyncWorker(
+                             db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
+                             mark(item, SyncStatus.SYNCED, null)
+                         }
++                        item.operation == "RESUBMIT" && report.authorUserId == user.id && report.id !in waiting -> {
++                            val fields = JSONObject()
++                                .put("status", "SUBMITTED")
++                                .put("revision_note", JSONObject.NULL)
++                                .put("activity_summary", report.activitySummary)
++                                .put("output_quantity", report.outputQuantity)
++                                .put("obstacle_note", report.obstacleNote)
++                                .put("extra_note", report.extraNote)
++                            if (SupabaseApi.resubmitReport(token, report.id, fields)) {
++                                db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
++                                mark(item, SyncStatus.SYNCED, null)
++                            } else {
++                                mark(item, SyncStatus.CONFLICT_REVIEW, "Server menolak kirim ulang.")
++                            }
++                        }
+                         item.operation == "REVIEW" && report.id !in waiting -> {
+                             if (SupabaseApi.reviewReport(token, report.id, report.status, report.revisionNote)) {
+                                 db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
+@@ -78,7 +93,7 @@ class SyncWorker(
+                     }
+                 } catch (e: Exception) {
+                     val message = e.message ?: "Gagal mengirim."
+-                    val rejected = item.operation == "REVIEW" &&
++                    val rejected = item.operation != "CREATE" &&
+                         (message.startsWith("HTTP 403") || message.startsWith("HTTP 409"))
+                     if (rejected) {
+                         mark(item, SyncStatus.CONFLICT_REVIEW, message)
+diff --git a/app/src/main/java/com/workflow/ops/data/WorkflowRepository.kt b/app/src/main/java/com/workflow/ops/data/WorkflowRepository.kt
+index 51d14b4..7c7a4b2 100644
+--- a/app/src/main/java/com/workflow/ops/data/WorkflowRepository.kt
++++ b/app/src/main/java/com/workflow/ops/data/WorkflowRepository.kt
+@@ -324,6 +324,59 @@ class WorkflowRepository(
+         report
+     }
+ 
++    suspend fun resubmitReport(
++        session: ActiveSession,
++        reportId: String,
++        activitySummary: String,
++        outputQuantity: String,
++        obstacleNote: String,
++        extraNote: String
++    ): Result<Unit> = runCatching {
++        require(activitySummary.isNotBlank()) { "Aktivitas pekerjaan wajib diisi." }
++        val report = db.reportDao().getReport(reportId)
++            ?: throw IllegalStateException("Laporan tidak ditemukan.")
++        require(report.authorUserId == session.userId) { "Hanya pembuat laporan yang bisa mengirim ulang." }
++        require(report.status == ReportStatus.REVISION_REQUIRED.name) { "Laporan ini tidak sedang menunggu revisi." }
++        val updated = report.copy(
++            activitySummary = activitySummary.trim(),
++            outputQuantity = outputQuantity.trim(),
++            obstacleNote = obstacleNote.trim(),
++            extraNote = extraNote.trim(),
++            status = ReportStatus.SUBMITTED.name,
++            revisionNote = null,
++            version = report.version + 1,
++            syncStatus = SyncStatus.PENDING.name,
++            updatedAt = System.currentTimeMillis(),
++            updatedBy = session.userId
++        )
++        db.reportDao().upsertReport(updated)
++        db.systemDao().enqueueSync(
++            SyncQueueEntity(
++                id = IdGenerator.uuid(),
++                organizationId = session.organizationId,
++                entityType = "REPORT",
++                entityId = reportId,
++                operation = "RESUBMIT",
++                payloadVersion = updated.version,
++                idempotencyKey = IdGenerator.idempotencyKey("REPORT", reportId, updated.version),
++                status = SyncStatus.PENDING.name
++            )
++        )
++        db.systemDao().insertAuditLog(
++            AuditLogEntity(
++                id = IdGenerator.uuid(),
++                organizationId = session.organizationId,
++                actorUserId = session.userId,
++                actorName = session.fullName,
++                action = "RESUBMIT_REPORT",
++                targetType = "REPORT",
++                targetId = reportId,
++                detail = "Mengirim ulang ${report.reportNumber}"
++            )
++        )
++        SyncWorker.enqueueSync(context)
++    }
++
+     suspend fun reviewReport(
+         session: ActiveSession,
+         reportId: String,
+diff --git a/app/src/main/java/com/workflow/ops/ui/navigation/WorkflowNavHost.kt b/app/src/main/java/com/workflow/ops/ui/navigation/WorkflowNavHost.kt
+index 4957d5f..1a2e3f6 100644
+--- a/app/src/main/java/com/workflow/ops/ui/navigation/WorkflowNavHost.kt
++++ b/app/src/main/java/com/workflow/ops/ui/navigation/WorkflowNavHost.kt
+@@ -475,7 +475,10 @@ fun WorkflowNavHost(app: WorkflowApplication) {
+                     attachments = attachments,
+                     approvals = approvals,
+                     onBack = { navController.popBackStack() },
+-                    onOpenApproval = { navController.navigate(Routes.reportApproval(it)) }
++                    onOpenApproval = { navController.navigate(Routes.reportApproval(it)) },
++                    onResubmit = { activity, quantity, obstacle, note ->
++                        app.repository.resubmitReport(active, rId, activity, quantity, obstacle, note)
++                    }
+                 )
+             }
+ 
+diff --git a/app/src/main/java/com/workflow/ops/ui/screens/ReportScreens.kt b/app/src/main/java/com/workflow/ops/ui/screens/ReportScreens.kt
+index a0da97a..7472ce6 100644
+--- a/app/src/main/java/com/workflow/ops/ui/screens/ReportScreens.kt
++++ b/app/src/main/java/com/workflow/ops/ui/screens/ReportScreens.kt
+@@ -513,7 +513,8 @@ fun ReportDetailScreen(
+     attachments: List<ReportAttachmentEntity>,
+     approvals: List<ApprovalEntity>,
+     onBack: () -> Unit,
+-    onOpenApproval: (String) -> Unit
++    onOpenApproval: (String) -> Unit,
++    onResubmit: suspend (activity: String, quantity: String, obstacle: String, note: String) -> Result<Unit>
+ ) {
+     val dateFmt = remember { SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id", "ID")) }
+     Scaffold(
+@@ -582,6 +583,31 @@ fun ReportDetailScreen(
+                 }
+             }
+ 
++            if (status == ReportStatus.REVISION_REQUIRED && report.authorUserId == session.userId) {
++                var activity by remember(report.id) { mutableStateOf(report.activitySummary) }
++                var quantity by remember(report.id) { mutableStateOf(report.outputQuantity) }
++                var obstacle by remember(report.id) { mutableStateOf(report.obstacleNote) }
++                var note by remember(report.id) { mutableStateOf(report.extraNote) }
++                var error by remember(report.id) { mutableStateOf<String?>(null) }
++                val scope = rememberCoroutineScope()
++
++                Text("Perbaiki Laporan", style = MaterialTheme.typography.titleMedium)
++                OutlinedTextField(activity, { activity = it; error = null }, Modifier.fillMaxWidth(), label = { Text("Aktivitas *") })
++                OutlinedTextField(quantity, { quantity = it }, Modifier.fillMaxWidth(), label = { Text("Jumlah Hasil") })
++                OutlinedTextField(obstacle, { obstacle = it }, Modifier.fillMaxWidth(), label = { Text("Kendala") })
++                OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Catatan Tambahan") })
++                error?.let { Text(it, color = BrandTokens.StatusDanger) }
++                PrimaryButton(
++                    text = "Kirim Ulang Laporan",
++                    modifier = Modifier.fillMaxWidth(),
++                    onClick = {
++                        scope.launch {
++                            onResubmit(activity, quantity, obstacle, note).onFailure { error = it.message }
++                        }
++                    }
++                )
++            }
++
+             if (PermissionEngine.hasPermission(session.role, Permission.VALIDATE_REPORT) && status != ReportStatus.APPROVED) {
+                 PrimaryButton(
+                     text = "Periksa / Validasi Laporan",
