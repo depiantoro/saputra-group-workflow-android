@@ -84,20 +84,40 @@ object SupabaseApi {
 
     private fun profile(token: String, uid: String): CloudUser {
         val rows = JSONArray(
-            http("GET", "/rest/v1/profiles?select=id,full_name,role,department_id,employee_id,must_change_password,is_active&id=eq.$uid", token)
+            http("GET", "/rest/v1/profiles?select=id,full_name,role,department_id,is_active&id=eq.$uid", token)
         )
         check(rows.length() == 1) { "Profil akun tidak ditemukan." }
         val p = rows.getJSONObject(0)
         check(p.getBoolean("is_active")) { "Akun belum diaktifkan. Hubungi Owner." }
         val dept = if (p.isNull("department_id")) null else p.getString("department_id")
-        val employeeId = if (p.isNull("employee_id")) null else p.getString("employee_id")
+
+        val employeeId = try {
+            val optionalRows = JSONArray(
+                http("GET", "/rest/v1/profiles?select=employee_id&id=eq.$uid", token)
+            )
+            if (optionalRows.length() == 1) {
+                val employee = optionalRows.getJSONObject(0)
+                if (employee.isNull("employee_id")) null else employee.getString("employee_id")
+            } else null
+        } catch (_: IllegalStateException) {
+            null
+        }
+        val mustChangePassword = try {
+            val optionalRows = JSONArray(
+                http("GET", "/rest/v1/profiles?select=must_change_password&id=eq.$uid", token)
+            )
+            optionalRows.length() == 1 &&
+                optionalRows.getJSONObject(0).optBoolean("must_change_password", false)
+        } catch (_: IllegalStateException) {
+            false
+        }
         return CloudUser(
             uid,
             p.optString("full_name"),
             p.getString("role"),
             dept,
             employeeId,
-            p.optBoolean("must_change_password", false)
+            mustChangePassword
         )
     }
 
@@ -111,7 +131,18 @@ object SupabaseApi {
             throw IllegalStateException("Tidak bisa terhubung. Login memerlukan internet.")
         }
         val uid = json.getJSONObject("user").getString("id")
-        val user = profile(json.getString("access_token"), uid)
+        val user = try {
+            profile(json.getString("access_token"), uid)
+        } catch (e: IllegalStateException) {
+            val message = e.message.orEmpty()
+            if (message.contains("HTTP 400") ||
+                message.contains("42703") ||
+                message.contains("does not exist")
+            ) {
+                throw IllegalStateException("Konfigurasi akun server belum diperbarui. Hubungi administrator.")
+            }
+            throw e
+        }
         saveTokens(context, json)
         user
     }
