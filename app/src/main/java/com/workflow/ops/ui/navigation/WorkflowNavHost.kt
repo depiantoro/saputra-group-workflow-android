@@ -167,10 +167,11 @@ fun WorkflowNavHost(app: WorkflowApplication) {
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(Routes.SPLASH) {
+                val splashSession = session
                 SplashScreen(onFinished = {
                     val target = when {
-                        session == null -> Routes.LOGIN
-                        session.mustChangePassword -> Routes.INITIAL_PASSWORD_CHANGE
+                        splashSession == null -> Routes.LOGIN
+                        splashSession.mustChangePassword -> Routes.INITIAL_PASSWORD_CHANGE
                         else -> dashboardRoute
                     }
                     navController.navigate(target) {

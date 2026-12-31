@@ -311,7 +311,7 @@ fun InitialPasswordChangeScreen(
                         errorMessage = null
                         scope.launch {
                             onSubmit(newPassword)
-                                .onSuccess(onCompleted)
+                                .onSuccess { onCompleted() }
                                 .onFailure {
                                     errorMessage = it.message ?: "Gagal mengganti password."
                                 }
