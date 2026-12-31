@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.workflow.ops.core.common.LocalImageHelper
 import com.workflow.ops.core.common.ReportMethod
 import com.workflow.ops.core.common.ReportStatus
 import com.workflow.ops.core.database.ApprovalEntity
@@ -453,6 +454,7 @@ fun ReportOcrReviewScreen(
     val warning = payload.draft.qualityWarning ?: "Periksa setiap kolom sebelum menyimpan."
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -486,14 +488,23 @@ fun ReportOcrReviewScreen(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     scope.launch {
+                        val (imagePath, fileName) = LocalImageHelper.copyUriToInternalMedia(
+                            context,
+                            payload.imageUri,
+                            "reports",
+                            "ocr"
+                        ).getOrElse {
+                            error = it.message ?: "Gagal menyimpan gambar bukti OCR."
+                            return@launch
+                        }
                         onSubmitOcrReport(
                             deptId,
                             activity,
                             quantity,
                             obstacle,
                             note,
-                            payload.imageUri.toString(),
-                            payload.fileName,
+                            imagePath,
+                            fileName,
                             payload.draft.rawText,
                             payload.draft.qualityWarning
                         ).onSuccess { onSubmitted(it.id) }.onFailure { error = it.message }
