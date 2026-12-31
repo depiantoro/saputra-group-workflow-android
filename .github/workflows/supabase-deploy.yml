@@ -40,7 +40,6 @@ jobs:
           supabase migration repair --status reverted 20261229105231 --remote --yes
           supabase migration repair --status reverted 20261231061611 --remote --yes
           supabase migration repair --status reverted 20261231062120 --remote --yes
-          supabase db pull --remote
           supabase db push --remote
 
       - name: Deploy Edge Functions (JWT active)
