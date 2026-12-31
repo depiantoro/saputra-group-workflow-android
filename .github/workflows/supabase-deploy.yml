@@ -1,4 +1,5 @@
-name: Supabase Deploy
+
+      - name: Supabase Deploy
 
 on:
   workflow_dispatch:
@@ -7,7 +8,10 @@ on:
         description: "Hanya cek status migrasi (true = aman/cek saja, false = push & deploy)"
         required: false
         default: "true"
-        type: string
+        type: choice
+        options:
+          - "true"
+          - "false"
 
 jobs:
   deploy:
@@ -42,4 +46,3 @@ jobs:
         run: |
           supabase functions deploy create-user
           supabase functions deploy change-password
-          
