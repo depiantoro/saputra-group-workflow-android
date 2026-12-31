@@ -60,6 +60,9 @@ interface TeamDao {
     @Query("SELECT * FROM employees WHERE id = :employeeId LIMIT 1")
     fun observeEmployee(employeeId: String): Flow<EmployeeEntity?>
 
+    @Query("SELECT * FROM employees WHERE id = :employeeId LIMIT 1")
+    suspend fun findEmployee(employeeId: String): EmployeeEntity?
+
     @Query("SELECT * FROM projects WHERE organizationId = :orgId ORDER BY name ASC")
     fun observeProjects(orgId: String): Flow<List<ProjectEntity>>
 

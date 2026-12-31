@@ -25,6 +25,7 @@ import com.workflow.ops.core.security.PasswordHasher
 import com.workflow.ops.core.security.Permission
 import com.workflow.ops.core.security.PermissionEngine
 import com.workflow.ops.core.security.SessionManager
+import com.workflow.ops.core.sync.ActivatedCloudAccount
 import com.workflow.ops.core.sync.SupabaseApi
 import com.workflow.ops.core.sync.SyncWorker
 
@@ -48,6 +49,15 @@ class WorkflowRepository(
             email.trim().lowercase(), "", cloud.role, cloud.departmentId
         )
         db.userDao().upsertAll(listOf(user))
+        cloud.employeeId?.let { employeeId ->
+            db.teamDao().findEmployee(employeeId)
+                ?.takeIf { it.organizationId == user.organizationId }
+                ?.let { employee ->
+                    if (employee.userId != cloud.id) {
+                        db.teamDao().upsertEmployee(employee.copy(userId = cloud.id))
+                    }
+                }
+        }
         val role = UserRole.fromName(user.role)
         sessionManager.saveSession(
             userId = user.id,
@@ -55,7 +65,8 @@ class WorkflowRepository(
             fullName = user.fullName,
             email = user.email,
             role = role,
-            departmentId = user.departmentId
+            departmentId = user.departmentId,
+            mustChangePassword = cloud.mustChangePassword
         )
         db.systemDao().insertAuditLog(
             AuditLogEntity(
@@ -77,8 +88,63 @@ class WorkflowRepository(
             email = user.email,
             role = role,
             departmentId = user.departmentId,
-            expiresAtMillis = System.currentTimeMillis() + 12L * 60 * 60 * 1000
+            expiresAtMillis = System.currentTimeMillis() + 12L * 60 * 60 * 1000,
+            mustChangePassword = cloud.mustChangePassword
         )
+    }
+
+    suspend fun activateEmployeeAccount(
+        session: ActiveSession,
+        employee: EmployeeEntity,
+        email: String,
+        role: UserRole
+    ): Result<ActivatedCloudAccount> = runCatching {
+        require(PermissionEngine.hasPermission(session.role, Permission.MANAGE_USERS)) {
+            "Anda tidak memiliki izin mengaktifkan akun."
+        }
+        require(employee.organizationId == session.organizationId) {
+            "Data karyawan bukan bagian dari organisasi Anda."
+        }
+        require(employee.userId == null) { "Karyawan ini sudah terhubung ke akun." }
+        require(email.trim().matches(Regex("^[A-Za-z0-9.!#\$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"))) {
+            "Masukkan alamat email yang valid."
+        }
+        require(role == UserRole.KARYAWAN || role == UserRole.SUPERVISOR) {
+            "Akun hanya dapat dibuat dengan peran Karyawan atau Supervisor."
+        }
+        val account = SupabaseApi.activateEmployeeAccount(
+            context,
+            employee.id,
+            employee.fullName,
+            email.trim().lowercase(),
+            role.name,
+            employee.departmentId
+        )
+        val updatedEmployee = employee.copy(
+            userId = account.userId,
+            version = employee.version + 1,
+            updatedAt = System.currentTimeMillis()
+        )
+        db.teamDao().upsertEmployee(updatedEmployee)
+        db.systemDao().insertAuditLog(
+            AuditLogEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                actorUserId = session.userId,
+                actorName = session.fullName,
+                action = "ACTIVATE_EMPLOYEE_ACCOUNT",
+                targetType = "EMPLOYEE",
+                targetId = employee.id,
+                detail = "Mengaktifkan akun ${employee.fullName} dengan peran ${role.label}."
+            )
+        )
+        account
+    }
+
+    suspend fun changeInitialPassword(newPassword: String): Result<Unit> = runCatching {
+        require(newPassword.length >= 12) { "Kata sandi baru minimal 12 karakter." }
+        SupabaseApi.changePassword(context, newPassword)
+        sessionManager.markPasswordChanged()
     }
 
     suspend fun logout(session: ActiveSession?) {

@@ -1,0 +1,12 @@
+# Supabase account activation
+
+The Android app calls `create-user` with the signed-in access token. The function verifies the caller's `profiles.role` and creates only `KARYAWAN` or `SUPERVISOR` users. The temporary password is returned once and is not stored or logged. First-login password changes go through `change-password`.
+
+Before deploying:
+
+1. Apply the migration with `supabase db push`.
+2. Set `SUPABASE_SERVICE_ROLE_KEY` as a Supabase Function secret. Never put it in Android configuration or commit it.
+3. Deploy both functions: `supabase functions deploy create-user` and `supabase functions deploy change-password`.
+4. Ensure the project Functions runtime provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` as well as the service-role secret.
+
+Both functions validate the caller token against Supabase Auth; the service-role key is used only server-side for authorization checks and writes.

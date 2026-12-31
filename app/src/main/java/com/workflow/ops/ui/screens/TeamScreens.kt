@@ -71,6 +71,7 @@ import com.workflow.ops.core.database.EmployeeEntity
 import com.workflow.ops.core.database.TaskAssignmentEntity
 import com.workflow.ops.core.database.TaskEntity
 import com.workflow.ops.core.database.TeamEntity
+import com.workflow.ops.core.common.UserRole
 import com.workflow.ops.core.designsystem.BadgeTone
 import com.workflow.ops.core.designsystem.BrandTokens
 import com.workflow.ops.core.designsystem.EmployeeCard
@@ -80,6 +81,7 @@ import com.workflow.ops.core.designsystem.SearchField
 import com.workflow.ops.core.designsystem.SecondaryButton
 import com.workflow.ops.core.designsystem.StatusBadge
 import com.workflow.ops.core.designsystem.WorkflowSpacing
+import com.workflow.ops.core.sync.ActivatedCloudAccount
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -191,7 +193,10 @@ fun TeamDetailScreen(
     payrollSummary: EmployeePayrollSummary? = null,
     onBack: () -> Unit,
     onEditEmployee: (String) -> Unit = {},
-    onOpenPayroll: () -> Unit = {}
+    onOpenPayroll: () -> Unit = {},
+    onActivateEmployee: suspend (String, UserRole) -> Result<ActivatedCloudAccount> = { _, _ ->
+        Result.failure(IllegalStateException("Aktivasi akun tidak tersedia."))
+    }
 ) {
     val profileBitmap = remember(employee?.profilePhotoPath) {
         LocalImageHelper.loadImageBitmap(employee?.profilePhotoPath, 512)
@@ -201,6 +206,14 @@ fun TeamDetailScreen(
     }
     var previewTitle by remember { mutableStateOf<String?>(null) }
     var previewBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var showActivationDialog by remember { mutableStateOf(false) }
+    var activatedAccount by remember { mutableStateOf<ActivatedCloudAccount?>(null) }
+    var activationEmail by remember { mutableStateOf("") }
+    var activationRole by remember { mutableStateOf(UserRole.KARYAWAN) }
+    var activationLoading by remember { mutableStateOf(false) }
+    var activationError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -401,6 +414,19 @@ fun TeamDetailScreen(
             }
 
             if (canManageEmployees) {
+                if (employee.userId == null) {
+                    PrimaryButton(
+                        text = "Aktifkan Akun",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            activationEmail = ""
+                            activationError = null
+                            showActivationDialog = true
+                        }
+                    )
+                } else {
+                    DetailInfoRow("Akun", "Sudah aktif")
+                }
                 PrimaryButton(
                     text = "Edit Data Karyawan",
                     icon = Icons.Outlined.Edit,
@@ -426,6 +452,96 @@ fun TeamDetailScreen(
                         .height(300.dp)
                         .clip(RoundedCornerShape(WorkflowSpacing.ButtonRadius))
                 )
+            }
+        )
+    }
+
+    if (showActivationDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!activationLoading) showActivationDialog = false },
+            title = { Text("Aktifkan Akun Karyawan") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)) {
+                    Text("Buat akun login untuk ${employee?.fullName.orEmpty()}. Password sementara hanya ditampilkan sekali.")
+                    OutlinedTextField(
+                        value = activationEmail,
+                        onValueChange = { activationEmail = it; activationError = null },
+                        label = { Text("Email login") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Peran akun", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)) {
+                        FilterChip(
+                            selected = activationRole == UserRole.KARYAWAN,
+                            onClick = { activationRole = UserRole.KARYAWAN },
+                            label = { Text("Karyawan") }
+                        )
+                        FilterChip(
+                            selected = activationRole == UserRole.SUPERVISOR,
+                            onClick = { activationRole = UserRole.SUPERVISOR },
+                            label = { Text("Supervisor") }
+                        )
+                    }
+                    if (activationError != null) {
+                        Text(activationError.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !activationLoading && activationEmail.isNotBlank(),
+                    onClick = {
+                        activationLoading = true
+                        activationError = null
+                        scope.launch {
+                            onActivateEmployee(activationEmail, activationRole)
+                                .onSuccess {
+                                    activatedAccount = it
+                                    showActivationDialog = false
+                                }
+                                .onFailure {
+                                    activationError = it.message ?: "Gagal mengaktifkan akun."
+                                }
+                            activationLoading = false
+                        }
+                    }
+                ) {
+                    Text(if (activationLoading) "Membuat akun..." else "Buat Akun")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !activationLoading,
+                    onClick = { showActivationDialog = false }
+                ) { Text("Batal") }
+            }
+        )
+    }
+
+    activatedAccount?.let { account ->
+        AlertDialog(
+            onDismissRequest = { activatedAccount = null },
+            title = { Text("Akun Berhasil Diaktifkan") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)) {
+                    Text("Email: ${activationEmail.trim().lowercase()}")
+                    Text("Password sementara (tampilkan sekali):")
+                    Text(account.temporaryPassword, style = MaterialTheme.typography.titleMedium)
+                    Text("Sampaikan dengan aman. Karyawan wajib mengganti password saat login pertama.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(
+                        android.content.ClipData.newPlainText("Password sementara", account.temporaryPassword)
+                    )
+                }) { Text("Salin Password") }
+            },
+            dismissButton = {
+                TextButton(onClick = { activatedAccount = null }) { Text("Selesai") }
             }
         )
     }

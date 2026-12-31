@@ -12,7 +12,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-data class CloudUser(val id: String, val fullName: String, val role: String, val departmentId: String?)
+data class CloudUser(
+    val id: String,
+    val fullName: String,
+    val role: String,
+    val departmentId: String?,
+    val employeeId: String?,
+    val mustChangePassword: Boolean
+)
+
+data class ActivatedCloudAccount(val userId: String, val temporaryPassword: String)
 
 /** Klien Supabase (Auth + REST). Publishable key aman ditanam; akses dibatasi RLS. */
 object SupabaseApi {
@@ -74,12 +83,22 @@ object SupabaseApi {
     }
 
     private fun profile(token: String, uid: String): CloudUser {
-        val rows = JSONArray(http("GET", "/rest/v1/profiles?select=*&id=eq.$uid", token))
+        val rows = JSONArray(
+            http("GET", "/rest/v1/profiles?select=id,full_name,role,department_id,employee_id,must_change_password,is_active&id=eq.$uid", token)
+        )
         check(rows.length() == 1) { "Profil akun tidak ditemukan." }
         val p = rows.getJSONObject(0)
         check(p.getBoolean("is_active")) { "Akun belum diaktifkan. Hubungi Owner." }
         val dept = if (p.isNull("department_id")) null else p.getString("department_id")
-        return CloudUser(uid, p.optString("full_name"), p.getString("role"), dept)
+        val employeeId = if (p.isNull("employee_id")) null else p.getString("employee_id")
+        return CloudUser(
+            uid,
+            p.optString("full_name"),
+            p.getString("role"),
+            dept,
+            employeeId,
+            p.optBoolean("must_change_password", false)
+        )
     }
 
     suspend fun signIn(context: Context, email: String, password: String): CloudUser = withContext(Dispatchers.IO) {
@@ -100,6 +119,40 @@ object SupabaseApi {
     fun signOut(context: Context) = prefs(context).edit().clear().apply()
 
     fun userId(context: Context): String? = prefs(context).getString("uid", null)
+
+    suspend fun activateEmployeeAccount(
+        context: Context,
+        employeeId: String,
+        fullName: String,
+        email: String,
+        role: String,
+        departmentId: String?
+    ): ActivatedCloudAccount = withContext(Dispatchers.IO) {
+        val token = prefs(context).getString("access", null)
+            ?: throw IllegalStateException("Sesi login tidak ditemukan. Silakan masuk kembali.")
+        val body = JSONObject()
+            .put("employee_id", employeeId)
+            .put("full_name", fullName)
+            .put("email", email)
+            .put("role", role)
+            .put("department_id", departmentId ?: JSONObject.NULL)
+            .toString()
+        val response = JSONObject(
+            http("POST", "/functions/v1/create-user", token, body)
+        )
+        ActivatedCloudAccount(
+            userId = response.getString("user_id"),
+            temporaryPassword = response.getString("temporary_password")
+        )
+    }
+
+    suspend fun changePassword(context: Context, newPassword: String): Unit = withContext(Dispatchers.IO) {
+        val token = prefs(context).getString("access", null)
+            ?: throw IllegalStateException("Sesi login tidak ditemukan. Silakan masuk kembali.")
+        val body = JSONObject().put("new_password", newPassword).toString()
+        http("POST", "/functions/v1/change-password", token, body)
+        Unit
+    }
 
     /** Perbarui token lalu ambil profil. Dipanggil dari SyncWorker (thread IO). */
     fun refresh(context: Context): Pair<String, CloudUser>? {

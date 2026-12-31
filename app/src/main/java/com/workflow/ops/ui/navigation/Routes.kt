@@ -8,6 +8,7 @@ object Routes {
     const val SPLASH = "auth_01_splash"
     const val LOGIN = "auth_02_login"
     const val RECOVERY = "auth_03_recovery"
+    const val INITIAL_PASSWORD_CHANGE = "auth_04_initial_password_change"
 
     // Dashboards (4 roles)
     const val DASH_OWNER = "dash_01_owner"

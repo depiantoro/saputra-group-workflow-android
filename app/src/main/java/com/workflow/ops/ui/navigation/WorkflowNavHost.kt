@@ -40,6 +40,7 @@ import com.workflow.ops.ui.screens.AccessControlScreen
 import com.workflow.ops.ui.screens.AnalyticsScreen
 import com.workflow.ops.ui.screens.AuditLogScreen
 import com.workflow.ops.ui.screens.EmployeeFormScreen
+import com.workflow.ops.ui.screens.InitialPasswordChangeScreen
 import com.workflow.ops.ui.screens.LoginScreen
 import com.workflow.ops.ui.screens.NotificationsScreen
 import com.workflow.ops.ui.screens.OrganizationStructureScreen
@@ -167,7 +168,11 @@ fun WorkflowNavHost(app: WorkflowApplication) {
         ) {
             composable(Routes.SPLASH) {
                 SplashScreen(onFinished = {
-                    val target = if (session != null) dashboardRoute else Routes.LOGIN
+                    val target = when {
+                        session == null -> Routes.LOGIN
+                        session.mustChangePassword -> Routes.INITIAL_PASSWORD_CHANGE
+                        else -> dashboardRoute
+                    }
                     navController.navigate(target) {
                         popUpTo(Routes.SPLASH) { inclusive = true }
                     }
@@ -184,7 +189,8 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                             UserRole.SUPERVISOR -> Routes.DASH_SUPERVISOR
                             UserRole.KARYAWAN -> Routes.DASH_EMPLOYEE
                         }
-                        navController.navigate(dash) {
+                        val target = if (active.mustChangePassword) Routes.INITIAL_PASSWORD_CHANGE else dash
+                        navController.navigate(target) {
                             popUpTo(Routes.LOGIN) { inclusive = true }
                         }
                     },
@@ -194,6 +200,17 @@ fun WorkflowNavHost(app: WorkflowApplication) {
 
             composable(Routes.RECOVERY) {
                 RecoveryScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(Routes.INITIAL_PASSWORD_CHANGE) {
+                InitialPasswordChangeScreen(
+                    onSubmit = { newPassword -> app.repository.changeInitialPassword(newPassword) },
+                    onCompleted = {
+                        navController.navigate(dashboardRoute) {
+                            popUpTo(Routes.INITIAL_PASSWORD_CHANGE) { inclusive = true }
+                        }
+                    }
+                )
             }
 
             listOf(Routes.DASH_OWNER, Routes.DASH_ADMIN, Routes.DASH_SUPERVISOR, Routes.DASH_EMPLOYEE).forEach { dashRoute ->
@@ -331,7 +348,11 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                     payrollSummary = empPayroll,
                     onBack = { navController.popBackStack() },
                     onEditEmployee = { navController.navigate(Routes.teamEdit(it)) },
-                    onOpenPayroll = { navController.navigate(Routes.PAYROLL) }
+                    onOpenPayroll = { navController.navigate(Routes.PAYROLL) },
+                    onActivateEmployee = { email, role ->
+                        emp?.let { app.repository.activateEmployeeAccount(active, it, email, role) }
+                            ?: Result.failure(IllegalStateException("Data karyawan tidak ditemukan."))
+                    }
                 )
             }
 

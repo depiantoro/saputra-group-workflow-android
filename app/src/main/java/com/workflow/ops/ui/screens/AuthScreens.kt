@@ -247,3 +247,79 @@ fun RecoveryScreen(
         )
     }
 }
+
+@Composable
+fun InitialPasswordChangeScreen(
+    onSubmit: suspend (String) -> Result<Unit>,
+    onCompleted: () -> Unit
+) {
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(WorkflowSpacing.xxl),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text("Ganti Password Sementara", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(WorkflowSpacing.sm))
+        Text(
+            "Untuk keamanan, buat password baru sebelum melanjutkan. Gunakan minimal 12 karakter.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(WorkflowSpacing.lg))
+        OutlinedTextField(
+            value = newPassword,
+            onValueChange = { newPassword = it; errorMessage = null },
+            label = { Text("Password baru") },
+            leadingIcon = { Icon(Icons.Outlined.Lock, null) },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(WorkflowSpacing.md))
+        OutlinedTextField(
+            value = confirmPassword,
+            onValueChange = { confirmPassword = it; errorMessage = null },
+            label = { Text("Ulangi password baru") },
+            leadingIcon = { Icon(Icons.Outlined.Lock, null) },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (errorMessage != null) {
+            Spacer(Modifier.height(WorkflowSpacing.sm))
+            Text(errorMessage.orEmpty(), color = BrandTokens.StatusDanger)
+        }
+        Spacer(Modifier.height(WorkflowSpacing.lg))
+        PrimaryButton(
+            text = if (isLoading) "Menyimpan..." else "Simpan Password Baru",
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                when {
+                    newPassword.length < 12 -> errorMessage = "Password baru minimal 12 karakter."
+                    newPassword != confirmPassword -> errorMessage = "Konfirmasi password tidak sama."
+                    else -> {
+                        isLoading = true
+                        errorMessage = null
+                        scope.launch {
+                            onSubmit(newPassword)
+                                .onSuccess(onCompleted)
+                                .onFailure {
+                                    errorMessage = it.message ?: "Gagal mengganti password."
+                                }
+                            isLoading = false
+                        }
+                    }
+                }
+            }
+        )
+    }
+}

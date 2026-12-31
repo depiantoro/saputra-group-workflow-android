@@ -20,7 +20,8 @@ data class ActiveSession(
     val role: UserRole,
     val departmentId: String?,
     val expiresAtMillis: Long,
-    val darkModeEnabled: Boolean = false
+    val darkModeEnabled: Boolean = false,
+    val mustChangePassword: Boolean = false
 ) {
     fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean = nowMillis >= expiresAtMillis
 }
@@ -35,6 +36,7 @@ class SessionManager(private val context: Context) {
         val DEPT_ID = stringPreferencesKey("dept_id")
         val EXPIRES_AT = longPreferencesKey("expires_at")
         val DARK_MODE = booleanPreferencesKey("dark_mode")
+        val MUST_CHANGE_PASSWORD = booleanPreferencesKey("must_change_password")
     }
 
     val darkModeFlow: Flow<Boolean> = context.sessionDataStore.data.map { it[Keys.DARK_MODE] ?: false }
@@ -51,7 +53,8 @@ class SessionManager(private val context: Context) {
             role = UserRole.fromName(prefs[Keys.ROLE].orEmpty()),
             departmentId = prefs[Keys.DEPT_ID],
             expiresAtMillis = expiresAt,
-            darkModeEnabled = prefs[Keys.DARK_MODE] ?: false
+            darkModeEnabled = prefs[Keys.DARK_MODE] ?: false,
+            mustChangePassword = prefs[Keys.MUST_CHANGE_PASSWORD] ?: false
         )
         if (session.isExpired()) null else session
     }
@@ -63,6 +66,7 @@ class SessionManager(private val context: Context) {
         email: String,
         role: UserRole,
         departmentId: String?,
+        mustChangePassword: Boolean = false,
         ttlMillis: Long = 12L * 60 * 60 * 1000 // 12 hours session expiry
     ) {
         context.sessionDataStore.edit { prefs ->
@@ -73,7 +77,12 @@ class SessionManager(private val context: Context) {
             prefs[Keys.ROLE] = role.name
             if (departmentId != null) prefs[Keys.DEPT_ID] = departmentId else prefs.remove(Keys.DEPT_ID)
             prefs[Keys.EXPIRES_AT] = System.currentTimeMillis() + ttlMillis
+            prefs[Keys.MUST_CHANGE_PASSWORD] = mustChangePassword
         }
+    }
+
+    suspend fun markPasswordChanged() {
+        context.sessionDataStore.edit { it[Keys.MUST_CHANGE_PASSWORD] = false }
     }
 
     suspend fun setDarkMode(enabled: Boolean) {
