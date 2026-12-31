@@ -37,7 +37,7 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
-          supabase migration repair --status applied 20261229105231 20261231061611 20261231062120 --remote
+          supabase db pull --remote
           supabase db push --remote
 
       - name: Deploy Edge Functions (JWT active)
