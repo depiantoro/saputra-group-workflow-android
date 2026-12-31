@@ -348,6 +348,18 @@ class WorkflowRepository(
             updatedBy = session.userId
         )
         db.reportDao().upsertReport(updated)
+        db.systemDao().enqueueSync(
+            SyncQueueEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                entityType = "REPORT",
+                entityId = reportId,
+                operation = "REVIEW",
+                payloadVersion = updated.version,
+                idempotencyKey = IdGenerator.idempotencyKey("REPORT", reportId, updated.version),
+                status = SyncStatus.PENDING.name
+            )
+        )
         db.reportDao().insertApproval(
             ApprovalEntity(
                 id = IdGenerator.uuid(),

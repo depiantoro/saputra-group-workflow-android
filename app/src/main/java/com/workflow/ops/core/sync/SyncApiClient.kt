@@ -89,7 +89,14 @@ object SupabaseApi {
     }
 
     fun pushReport(token: String, report: JSONObject) {
-        http("POST", "/rest/v1/reports?on_conflict=id", token, report.toString(), "resolution=merge-duplicates,return=minimal")
+        http("POST", "/rest/v1/reports?on_conflict=id", token, report.toString(), "resolution=ignore-duplicates,return=minimal")
+    }
+
+    /** Kirim hasil pemeriksaan. False bila server tidak mengubah baris apa pun. */
+    fun reviewReport(token: String, id: String, status: String, note: String?): Boolean {
+        val body = JSONObject().put("status", status).put("revision_note", note ?: JSONObject.NULL)
+        val result = http("PATCH", "/rest/v1/reports?id=eq.$id", token, body.toString(), "return=representation")
+        return JSONArray(result).length() > 0
     }
 
     fun fetchReports(token: String): JSONArray {

@@ -48,20 +48,44 @@ class SyncWorker(
                 }
 
             var failed = false
+            val waiting = mutableSetOf<String>() // laporan yang perubahannya belum terkirim
             pending.forEach { item ->
-                val report = if (item.entityType == "REPORT" && item.operation == "CREATE") {
-                    db.reportDao().getReport(item.entityId)
-                } else null
-                if (report == null || report.authorUserId != user.id) {
-                    mark(item, SyncStatus.PENDING, "Belum dikirim: data demo lama atau belum didukung.")
-                } else {
-                    try {
-                        SupabaseApi.pushReport(token, toJson(report, user.departmentId))
-                        db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
-                        mark(item, SyncStatus.SYNCED, null)
-                    } catch (e: Exception) {
+                if (item.entityType != "REPORT") {
+                    mark(item, SyncStatus.PENDING, "Belum didukung.")
+                    return@forEach
+                }
+                val report = db.reportDao().getReport(item.entityId) ?: return@forEach
+                try {
+                    when {
+                        item.operation == "CREATE" && report.authorUserId == user.id -> {
+                            // Laporan baru selalu SUBMITTED; hasil review dikirim terpisah.
+                            SupabaseApi.pushReport(token, toJson(report, user.departmentId).put("status", "SUBMITTED"))
+                            db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
+                            mark(item, SyncStatus.SYNCED, null)
+                        }
+                        item.operation == "REVIEW" && report.id !in waiting -> {
+                            if (SupabaseApi.reviewReport(token, report.id, report.status, report.revisionNote)) {
+                                db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
+                                mark(item, SyncStatus.SYNCED, null)
+                            } else {
+                                mark(item, SyncStatus.CONFLICT_REVIEW, "Server menolak: tidak berhak atau laporan tidak ada.")
+                            }
+                        }
+                        else -> {
+                            waiting.add(report.id)
+                            mark(item, SyncStatus.PENDING, "Menunggu akun pembuat laporan atau antrean sebelumnya.")
+                        }
+                    }
+                } catch (e: Exception) {
+                    val message = e.message ?: "Gagal mengirim."
+                    val rejected = item.operation == "REVIEW" &&
+                        (message.startsWith("HTTP 403") || message.startsWith("HTTP 409"))
+                    if (rejected) {
+                        mark(item, SyncStatus.CONFLICT_REVIEW, message)
+                    } else {
                         failed = true
-                        mark(item, SyncStatus.PENDING, e.message ?: "Gagal mengirim.")
+                        waiting.add(report.id)
+                        mark(item, SyncStatus.PENDING, message)
                     }
                 }
             }
@@ -69,9 +93,23 @@ class SyncWorker(
             val remote = SupabaseApi.fetchReports(token)
             for (i in 0 until remote.length()) {
                 val row = remote.getJSONObject(i)
-                // Data lokal tidak ditimpa agar status pemeriksaan di HP ini tetap.
-                if (db.reportDao().getReport(row.getString("id")) == null) {
-                    db.reportDao().upsertReport(fromJson(row))
+                val server = fromJson(row)
+                val local = db.reportDao().getReport(server.id)
+                when {
+                    local == null -> db.reportDao().upsertReport(server)
+                    // Perubahan lokal yang belum terkirim tidak ditimpa.
+                    local.id in waiting -> Unit
+                    else -> db.reportDao().upsertReport(
+                        local.copy(
+                            status = server.status,
+                            revisionNote = server.revisionNote,
+                            activitySummary = server.activitySummary,
+                            outputQuantity = server.outputQuantity,
+                            obstacleNote = server.obstacleNote,
+                            extraNote = server.extraNote,
+                            syncStatus = SyncStatus.SYNCED.name
+                        )
+                    )
                 }
             }
             if (failed) Result.retry() else Result.success()
@@ -115,6 +153,7 @@ class SyncWorker(
             obstacleNote = o.getString("obstacle_note"),
             extraNote = o.getString("extra_note"),
             status = o.getString("status"),
+            revisionNote = if (o.isNull("revision_note")) null else o.getString("revision_note"),
             syncStatus = SyncStatus.SYNCED.name,
             createdAt = created,
             updatedAt = created,
