@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.workflow.ops.core.designsystem.WorkflowTheme
+import com.workflow.ops.core.sync.SyncWorker
 import com.workflow.ops.ui.navigation.WorkflowNavHost
 
 class MainActivity : ComponentActivity() {
@@ -20,5 +21,11 @@ class MainActivity : ComponentActivity() {
                 WorkflowNavHost(app = app)
             }
         }
+    }
+
+    // Ambil pembaruan status laporan setiap aplikasi dibuka kembali.
+    override fun onResume() {
+        super.onResume()
+        SyncWorker.enqueueSync(this)
     }
 }
