@@ -475,7 +475,10 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                     attachments = attachments,
                     approvals = approvals,
                     onBack = { navController.popBackStack() },
-                    onOpenApproval = { navController.navigate(Routes.reportApproval(it)) }
+                    onOpenApproval = { navController.navigate(Routes.reportApproval(it)) },
+                    onResubmit = { activity, quantity, obstacle, note ->
+                        app.repository.resubmitReport(active, rId, activity, quantity, obstacle, note)
+                    }
                 )
             }
 

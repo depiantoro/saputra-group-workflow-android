@@ -324,6 +324,59 @@ class WorkflowRepository(
         report
     }
 
+    suspend fun resubmitReport(
+        session: ActiveSession,
+        reportId: String,
+        activitySummary: String,
+        outputQuantity: String,
+        obstacleNote: String,
+        extraNote: String
+    ): Result<Unit> = runCatching {
+        require(activitySummary.isNotBlank()) { "Aktivitas pekerjaan wajib diisi." }
+        val report = db.reportDao().getReport(reportId)
+            ?: throw IllegalStateException("Laporan tidak ditemukan.")
+        require(report.authorUserId == session.userId) { "Hanya pembuat laporan yang bisa mengirim ulang." }
+        require(report.status == ReportStatus.REVISION_REQUIRED.name) { "Laporan ini tidak sedang menunggu revisi." }
+        val updated = report.copy(
+            activitySummary = activitySummary.trim(),
+            outputQuantity = outputQuantity.trim(),
+            obstacleNote = obstacleNote.trim(),
+            extraNote = extraNote.trim(),
+            status = ReportStatus.SUBMITTED.name,
+            revisionNote = null,
+            version = report.version + 1,
+            syncStatus = SyncStatus.PENDING.name,
+            updatedAt = System.currentTimeMillis(),
+            updatedBy = session.userId
+        )
+        db.reportDao().upsertReport(updated)
+        db.systemDao().enqueueSync(
+            SyncQueueEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                entityType = "REPORT",
+                entityId = reportId,
+                operation = "RESUBMIT",
+                payloadVersion = updated.version,
+                idempotencyKey = IdGenerator.idempotencyKey("REPORT", reportId, updated.version),
+                status = SyncStatus.PENDING.name
+            )
+        )
+        db.systemDao().insertAuditLog(
+            AuditLogEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                actorUserId = session.userId,
+                actorName = session.fullName,
+                action = "RESUBMIT_REPORT",
+                targetType = "REPORT",
+                targetId = reportId,
+                detail = "Mengirim ulang ${report.reportNumber}"
+            )
+        )
+        SyncWorker.enqueueSync(context)
+    }
+
     suspend fun reviewReport(
         session: ActiveSession,
         reportId: String,

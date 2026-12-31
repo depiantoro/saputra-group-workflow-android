@@ -513,7 +513,8 @@ fun ReportDetailScreen(
     attachments: List<ReportAttachmentEntity>,
     approvals: List<ApprovalEntity>,
     onBack: () -> Unit,
-    onOpenApproval: (String) -> Unit
+    onOpenApproval: (String) -> Unit,
+    onResubmit: suspend (activity: String, quantity: String, obstacle: String, note: String) -> Result<Unit>
 ) {
     val dateFmt = remember { SimpleDateFormat("dd MMM yyyy HH:mm", Locale("id", "ID")) }
     Scaffold(
@@ -580,6 +581,31 @@ fun ReportDetailScreen(
                         }
                     }
                 }
+            }
+
+            if (status == ReportStatus.REVISION_REQUIRED && report.authorUserId == session.userId) {
+                var activity by remember(report.id) { mutableStateOf(report.activitySummary) }
+                var quantity by remember(report.id) { mutableStateOf(report.outputQuantity) }
+                var obstacle by remember(report.id) { mutableStateOf(report.obstacleNote) }
+                var note by remember(report.id) { mutableStateOf(report.extraNote) }
+                var error by remember(report.id) { mutableStateOf<String?>(null) }
+                val scope = rememberCoroutineScope()
+
+                Text("Perbaiki Laporan", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(activity, { activity = it; error = null }, Modifier.fillMaxWidth(), label = { Text("Aktivitas *") })
+                OutlinedTextField(quantity, { quantity = it }, Modifier.fillMaxWidth(), label = { Text("Jumlah Hasil") })
+                OutlinedTextField(obstacle, { obstacle = it }, Modifier.fillMaxWidth(), label = { Text("Kendala") })
+                OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Catatan Tambahan") })
+                error?.let { Text(it, color = BrandTokens.StatusDanger) }
+                PrimaryButton(
+                    text = "Kirim Ulang Laporan",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            onResubmit(activity, quantity, obstacle, note).onFailure { error = it.message }
+                        }
+                    }
+                )
             }
 
             if (PermissionEngine.hasPermission(session.role, Permission.VALIDATE_REPORT) && status != ReportStatus.APPROVED) {

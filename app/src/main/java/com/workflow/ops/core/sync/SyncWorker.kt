@@ -63,6 +63,21 @@ class SyncWorker(
                             db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
                             mark(item, SyncStatus.SYNCED, null)
                         }
+                        item.operation == "RESUBMIT" && report.authorUserId == user.id && report.id !in waiting -> {
+                            val fields = JSONObject()
+                                .put("status", "SUBMITTED")
+                                .put("revision_note", JSONObject.NULL)
+                                .put("activity_summary", report.activitySummary)
+                                .put("output_quantity", report.outputQuantity)
+                                .put("obstacle_note", report.obstacleNote)
+                                .put("extra_note", report.extraNote)
+                            if (SupabaseApi.resubmitReport(token, report.id, fields)) {
+                                db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
+                                mark(item, SyncStatus.SYNCED, null)
+                            } else {
+                                mark(item, SyncStatus.CONFLICT_REVIEW, "Server menolak kirim ulang.")
+                            }
+                        }
                         item.operation == "REVIEW" && report.id !in waiting -> {
                             if (SupabaseApi.reviewReport(token, report.id, report.status, report.revisionNote)) {
                                 db.reportDao().upsertReport(report.copy(syncStatus = SyncStatus.SYNCED.name))
@@ -78,7 +93,7 @@ class SyncWorker(
                     }
                 } catch (e: Exception) {
                     val message = e.message ?: "Gagal mengirim."
-                    val rejected = item.operation == "REVIEW" &&
+                    val rejected = item.operation != "CREATE" &&
                         (message.startsWith("HTTP 403") || message.startsWith("HTTP 409"))
                     if (rejected) {
                         mark(item, SyncStatus.CONFLICT_REVIEW, message)

@@ -99,6 +99,12 @@ object SupabaseApi {
         return JSONArray(result).length() > 0
     }
 
+    /** Kirim perbaikan laporan oleh pembuatnya. False bila tidak ada baris yang berubah. */
+    fun resubmitReport(token: String, id: String, fields: JSONObject): Boolean {
+        val result = http("PATCH", "/rest/v1/reports?id=eq.$id", token, fields.toString(), "return=representation")
+        return JSONArray(result).length() > 0
+    }
+
     fun fetchReports(token: String): JSONArray {
         val order = URLEncoder.encode("created_at.desc", "UTF-8")
         return JSONArray(http("GET", "/rest/v1/reports?select=*&order=$order&limit=200", token))
