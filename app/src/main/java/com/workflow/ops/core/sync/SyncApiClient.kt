@@ -67,7 +67,16 @@ object SupabaseApi {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            check(code in 200..299) { "HTTP $code: $text" }
+            if (code !in 200..299) {
+                val message = try {
+                    JSONObject(text).optString("error").ifBlank {
+                        JSONObject(text).optString("message")
+                    }
+                } catch (_: Exception) {
+                    text
+                }
+                throw IllegalStateException(message.ifBlank { "Permintaan gagal (HTTP $code)." })
+            }
             return text
         } finally {
             conn.disconnect()

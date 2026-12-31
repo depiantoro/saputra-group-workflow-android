@@ -1,4 +1,5 @@
 alter table public.profiles
+    add column if not exists organization_id uuid,
     add column if not exists employee_id text,
     add column if not exists must_change_password boolean not null default false;
 

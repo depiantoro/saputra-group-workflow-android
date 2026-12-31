@@ -46,7 +46,15 @@ Deno.serve(async (request) => {
       id: `eq.${authUser.id}`,
       limit: "1",
     }).toString();
-    const callerResponse = await fetch(profileUrl, { headers: serviceHeaders });
+    let callerResponse = await fetch(profileUrl, { headers: serviceHeaders });
+    if (!callerResponse.ok) {
+      profileUrl.search = new URLSearchParams({
+        select: "role,is_active",
+        id: `eq.${authUser.id}`,
+        limit: "1",
+      }).toString();
+      callerResponse = await fetch(profileUrl, { headers: serviceHeaders });
+    }
     if (!callerResponse.ok) return jsonResponse({ error: "Profil pemanggil tidak dapat diverifikasi." }, 403);
     const callerProfiles = await callerResponse.json();
     const caller = callerProfiles[0];
@@ -81,7 +89,11 @@ Deno.serve(async (request) => {
     if (!["KARYAWAN", "SUPERVISOR"].includes(role)) {
       return jsonResponse({ error: "Peran akun tidak diizinkan." }, 400);
     }
-    if (!caller.organization_id) {
+    const organizationId =
+      caller.organization_id ??
+      authUser.user_metadata?.organization_id ??
+      authUser.app_metadata?.organization_id;
+    if (!organizationId) {
       return jsonResponse({ error: "Organisasi pemanggil belum dikonfigurasi." }, 403);
     }
 
@@ -113,7 +125,7 @@ Deno.serve(async (request) => {
         email_confirm: true,
         user_metadata: {
           full_name: fullName,
-          organization_id: caller.organization_id,
+          organization_id: organizationId,
           department_id: departmentId,
           employee_id: employeeId,
           role,
@@ -140,7 +152,7 @@ Deno.serve(async (request) => {
         },
         body: JSON.stringify({
           id: createdUser.id,
-          organization_id: caller.organization_id,
+          organization_id: organizationId,
           full_name: fullName,
           role,
           department_id: departmentId,
