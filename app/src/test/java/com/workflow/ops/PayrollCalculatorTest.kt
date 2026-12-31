@@ -91,7 +91,7 @@ class PayrollCalculatorTest {
 
     @Test
     fun `maskIdNumber menyembunyikan semua kecuali 4 digit terakhir`() {
-        assertEquals("********1234", PayrollCalculator.maskIdNumber("327501010203901234"))
+        assertEquals("**************1234", PayrollCalculator.maskIdNumber("327501010203901234"))
         assertEquals("****", PayrollCalculator.maskIdNumber("1234"))
         assertEquals("*", PayrollCalculator.maskIdNumber("5"))
         assertEquals("-", PayrollCalculator.maskIdNumber("  "))
