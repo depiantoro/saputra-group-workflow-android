@@ -1,6 +1,9 @@
 package com.workflow.ops.core.sync
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -16,7 +19,27 @@ object SupabaseApi {
     private const val BASE = "https://efkatkefvdbykbuszxon.supabase.co"
     private const val KEY = "sb_publishable_GB7Kk3UUMLyzz09mlSuNOw_iXUaUcf5"
 
-    private fun prefs(context: Context) = context.getSharedPreferences("cloud_auth", Context.MODE_PRIVATE)
+    // Token disimpan terenkripsi (AES256). Migrasi otomatis dari prefs lama yang polos.
+    private fun prefs(context: Context): SharedPreferences {
+        val masterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        val secure = EncryptedSharedPreferences.create(
+            context, "cloud_auth_secure", masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+        val legacy = context.getSharedPreferences("cloud_auth", Context.MODE_PRIVATE)
+        if (legacy.contains("access")) {
+            secure.edit()
+                .putString("access", legacy.getString("access", null))
+                .putString("refresh", legacy.getString("refresh", null))
+                .putString("uid", legacy.getString("uid", null))
+                .apply()
+            legacy.edit().clear().apply()
+        }
+        return secure
+    }
 
     private fun http(method: String, path: String, token: String?, body: String? = null, prefer: String? = null): String {
         val conn = URL(BASE + path).openConnection() as HttpURLConnection

@@ -12,7 +12,7 @@ import javax.crypto.spec.PBEKeySpec
  */
 object PasswordHasher {
     private const val ALGORITHM = "PBKDF2WithHmacSHA256"
-    private const val ITERATIONS = 120_000
+    private const val ITERATIONS = 600_000
     private const val KEY_LENGTH_BITS = 256
     private const val SALT_BYTES = 16
 
