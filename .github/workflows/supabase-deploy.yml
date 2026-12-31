@@ -47,5 +47,5 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
-          supabase functions deploy create-user --project-ref efkatkefvdbykbuszxon
-          supabase functions deploy change-password --project-ref efkatkefvdbykbuszxon
+          supabase functions deploy create-user --project-ref efkatkefvdbykbuszxon --yes
+          supabase functions deploy change-password --project-ref efkatkefvdbykbuszxon --yes
