@@ -2,6 +2,8 @@
 
 The Android app calls `create-user` with the signed-in access token. The function verifies the caller's `profiles.role` and creates only `KARYAWAN` or `SUPERVISOR` users. The temporary password is returned once and is not stored or logged. First-login password changes go through `change-password`.
 
+The `20261231143000_configure_saputra_group_organization.sql` migration assigns the Saputra Group organization ID to existing profiles that do not have one. The account activation function uses the same ID when the caller's profile and Auth metadata are both unset.
+
 Before deploying:
 
 1. Apply the migration with `supabase db push`.

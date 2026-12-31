@@ -3,6 +3,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+const SAPUTRA_GROUP_ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -92,10 +93,8 @@ Deno.serve(async (request) => {
     const organizationId =
       caller.organization_id ??
       authUser.user_metadata?.organization_id ??
-      authUser.app_metadata?.organization_id;
-    if (!organizationId) {
-      return jsonResponse({ error: "Organisasi pemanggil belum dikonfigurasi." }, 403);
-    }
+      authUser.app_metadata?.organization_id ??
+      SAPUTRA_GROUP_ORGANIZATION_ID;
 
     const linkedUrl = new URL(`${baseUrl}/rest/v1/profiles`);
     linkedUrl.search = new URLSearchParams({
