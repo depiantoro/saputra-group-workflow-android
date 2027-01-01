@@ -26,8 +26,9 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Setup Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
@@ -57,6 +58,17 @@ jobs:
         run: |
           echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/saputra-release.jks"
           echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/saputra-release.jks" >> "$GITHUB_ENV"
+
+      - name: Validate Release Signing Secrets (optional)
+        if: ${{ env.RELEASE_KEYSTORE_BASE64 != '' }}
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$RELEASE_STORE_PASSWORD" || { echo "::error::RELEASE_STORE_PASSWORD is required when RELEASE_KEYSTORE_BASE64 is set."; exit 1; }
+          test -n "$RELEASE_KEY_ALIAS" || { echo "::error::RELEASE_KEY_ALIAS is required when RELEASE_KEYSTORE_BASE64 is set."; exit 1; }
+          test -n "$RELEASE_KEY_PASSWORD" || { echo "::error::RELEASE_KEY_PASSWORD is required when RELEASE_KEYSTORE_BASE64 is set."; exit 1; }
 
       - name: Build Signed Release APK (optional)
         if: ${{ env.RELEASE_KEYSTORE_BASE64 != '' }}

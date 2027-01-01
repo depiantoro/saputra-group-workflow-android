@@ -307,6 +307,7 @@ fun RoleDashboardScreen(
 
         // Owner-only payroll quick card
         if (session.role == UserRole.OWNER) {
+            item { AiSummaryCard() }
             item {
                 Card(
                     shape = RoundedCornerShape(WorkflowSpacing.CardRadius),
