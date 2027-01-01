@@ -40,6 +40,7 @@ import com.workflow.ops.ui.screens.AccessControlScreen
 import com.workflow.ops.ui.screens.AnalyticsScreen
 import com.workflow.ops.ui.screens.AuditLogScreen
 import com.workflow.ops.ui.screens.EmployeeFormScreen
+import com.workflow.ops.ui.screens.FinanceScreen
 import com.workflow.ops.ui.screens.InitialPasswordChangeScreen
 import com.workflow.ops.ui.screens.LoginScreen
 import com.workflow.ops.ui.screens.NotificationsScreen
@@ -203,6 +204,14 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                 RecoveryScreen(onBack = { navController.popBackStack() })
             }
 
+            composable(Routes.FINANCE) {
+                val active = session ?: return@composable
+                FinanceScreen(
+                    session = active,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
             composable(Routes.INITIAL_PASSWORD_CHANGE) {
                 InitialPasswordChangeScreen(
                     onSubmit = { newPassword -> app.repository.changeInitialPassword(newPassword) },
@@ -234,7 +243,8 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                         onOpenCreateTask = { navController.navigate(Routes.TASK_CREATE) },
                         totalPayrollRupiah = totalPayrollRupiah,
                         unpaidEmployeeCount = unpaidEmployeeCount,
-                        onOpenPayroll = { navController.navigate(Routes.PAYROLL) }
+                        onOpenPayroll = { navController.navigate(Routes.PAYROLL) },
+                        onOpenFinance = { navController.navigate(Routes.FINANCE) }
                     )
                 }
             }

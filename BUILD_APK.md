@@ -17,9 +17,9 @@ Perangkat lokal ini **belum memiliki** Android Studio, JDK, Gradle, Android SDK,
      git remote add origin https://github.com/<USERNAME>/<REPO>.git
      git push -u origin main
      ```
-3. Buka tab **Actions** → pilih **Build Native Android APK (Saputra Group)** → klik **Run workflow**.
-4. Tunggu proses selesai hijau (± 5–8 menit pada run pertama), lalu buka **Artifacts** → unduh **`saputra-group-android-debug`**.
-5. Ekstrak `.zip` → salin `app-debug.apk` ke HP Android → izinkan *Instal aplikasi dari sumber tidak dikenal* → **Install**.
+3. Buka tab **Actions** → pilih **Build ProductionKu Android APK** → klik **Run workflow**.
+4. Tunggu proses selesai hijau (± 5–8 menit pada run pertama), lalu buka **Artifacts** → unduh **`productionku-android-debug`**.
+5. Ekstrak `.zip` → salin `ProductionKu.apk` ke HP Android → izinkan *Instal aplikasi dari sumber tidak dikenal* → **Install**.
 
 ### (Opsional) Build Signed Release APK di GitHub Actions
 Buat keystore sekali saja (di komputer yang memiliki JDK):
@@ -32,7 +32,7 @@ Simpan **4 Secret** di **Settings → Secrets and variables → Actions → Secr
 - `RELEASE_KEY_ALIAS` (`saputra`)
 - `RELEASE_KEY_PASSWORD`
 
-Workflow akan otomatis membangun dan mengunggah **`saputra-group-android-release`** (`app-release.apk`).
+Workflow akan otomatis membangun dan mengunggah **`productionku-android-release`** (`ProductionKu.apk`) jika semua Secret penandatanganan tersedia.
 
 *(Opsional)* Jika backend FastAPI sudah di-deploy, isi **Variable** `SYNC_API_BASE_URL` (mis. `https://api.domainanda.com`).
 

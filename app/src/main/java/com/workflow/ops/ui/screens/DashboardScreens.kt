@@ -92,7 +92,8 @@ fun RoleDashboardScreen(
     onOpenCreateTask: () -> Unit,
     totalPayrollRupiah: Long = 0L,
     unpaidEmployeeCount: Int = 0,
-    onOpenPayroll: () -> Unit = {}
+    onOpenPayroll: () -> Unit = {},
+    onOpenFinance: () -> Unit = {}
 ) {
     var selectedDept by remember { mutableStateOf("Semua Divisi") }
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -306,6 +307,16 @@ fun RoleDashboardScreen(
         }
 
         // Owner-only payroll quick card
+        if (session.role == UserRole.OWNER || session.role == UserRole.ADMIN) {
+            item {
+                SecondaryButton(
+                    text = "Keuangan & Rekening Upah",
+                    icon = Icons.Outlined.Payments,
+                    onClick = onOpenFinance,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
         if (session.role == UserRole.OWNER) {
             item {
                 Card(
@@ -346,6 +357,10 @@ fun RoleDashboardScreen(
                     }
                 }
             }
+        }
+
+        if (session.role == UserRole.OWNER) {
+            item { AiSummaryCard() }
         }
 
         // Division summary for Owner/Admin

@@ -50,3 +50,4 @@ jobs:
           supabase functions deploy create-user --project-ref efkatkefvdbykbuszxon --yes
           supabase functions deploy change-password --project-ref efkatkefvdbykbuszxon --yes
           supabase functions deploy ringkas-laporan --project-ref efkatkefvdbykbuszxon --yes
+          supabase functions deploy finance --project-ref efkatkefvdbykbuszxon --yes
