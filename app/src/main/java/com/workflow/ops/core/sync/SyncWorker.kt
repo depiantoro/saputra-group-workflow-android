@@ -1,6 +1,7 @@
 package com.workflow.ops.core.sync
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -9,6 +10,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.workflow.ops.core.common.SyncStatus
+import com.workflow.ops.core.database.FinanceTransactionEntity
+import com.workflow.ops.core.database.ProductionRecordEntity
 import com.workflow.ops.core.database.ReportEntity
 import com.workflow.ops.core.database.SyncQueueEntity
 import com.workflow.ops.core.database.WorkflowDatabase
@@ -20,7 +23,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/** Kirim laporan milik pengguna ke Supabase, lalu ambil laporan yang boleh ia lihat. */
+/** Sinkronkan laporan kerja, produksi, dan transaksi keuangan melalui Supabase. */
 class SyncWorker(
     appContext: Context,
     params: WorkerParameters
@@ -49,7 +52,82 @@ class SyncWorker(
 
             var failed = false
             val waiting = mutableSetOf<String>() // laporan yang perubahannya belum terkirim
+            val waitingProduction = pending
+                .filter { it.entityType == "PRODUCTION" }
+                .mapTo(mutableSetOf()) { it.entityId }
+            val waitingFinance = pending
+                .filter { it.entityType == "FINANCE" }
+                .mapTo(mutableSetOf()) { it.entityId }
             pending.forEach { item ->
+                if (item.entityType == "FINANCE") {
+                    val transaction = db.financeDao().getTransaction(item.entityId)
+                    if (transaction == null) {
+                        mark(item, SyncStatus.CONFLICT_REVIEW, "Transaksi keuangan lokal tidak ditemukan.")
+                        return@forEach
+                    }
+                    if (
+                        user.role !in listOf("OWNER", "ADMIN") ||
+                        transaction.createdBy != user.id
+                    ) {
+                        mark(item, SyncStatus.PENDING, "Menunggu akun pembuat transaksi dengan akses keuangan.")
+                        return@forEach
+                    }
+                    try {
+                        SupabaseApi.pushFinanceTransaction(token, financeToJson(transaction))
+                        db.financeDao().updateSyncStatus(transaction.id, SyncStatus.SYNCED.name)
+                        mark(item, SyncStatus.SYNCED, null)
+                    } catch (e: Exception) {
+                        val message = e.message ?: "Gagal mengirim transaksi keuangan."
+                        if (
+                            message.startsWith("HTTP 400") ||
+                            message.startsWith("HTTP 403") ||
+                            message.startsWith("HTTP 422")
+                        ) {
+                            db.financeDao().updateSyncStatus(
+                                transaction.id,
+                                SyncStatus.CONFLICT_REVIEW.name
+                            )
+                            mark(item, SyncStatus.CONFLICT_REVIEW, message)
+                        } else {
+                            failed = true
+                            mark(item, SyncStatus.PENDING, message)
+                        }
+                    }
+                    return@forEach
+                }
+                if (item.entityType == "PRODUCTION") {
+                    val record = db.productionDao().getRecord(item.entityId)
+                    if (record == null) {
+                        mark(item, SyncStatus.CONFLICT_REVIEW, "Catatan produksi lokal tidak ditemukan.")
+                        return@forEach
+                    }
+                    if (record.createdBy != user.id) {
+                        mark(item, SyncStatus.PENDING, "Menunggu akun pembuat catatan produksi.")
+                        return@forEach
+                    }
+                    try {
+                        SupabaseApi.pushProductionRecord(token, productionToJson(record))
+                        db.productionDao().updateSyncStatus(record.id, SyncStatus.SYNCED.name)
+                        mark(item, SyncStatus.SYNCED, null)
+                    } catch (e: Exception) {
+                        val message = e.message ?: "Gagal mengirim catatan produksi."
+                        if (
+                            message.startsWith("HTTP 400") ||
+                            message.startsWith("HTTP 403") ||
+                            message.startsWith("HTTP 422")
+                        ) {
+                            db.productionDao().updateSyncStatus(
+                                record.id,
+                                SyncStatus.CONFLICT_REVIEW.name
+                            )
+                            mark(item, SyncStatus.CONFLICT_REVIEW, message)
+                        } else {
+                            failed = true
+                            mark(item, SyncStatus.PENDING, message)
+                        }
+                    }
+                    return@forEach
+                }
                 if (item.entityType != "REPORT") {
                     mark(item, SyncStatus.PENDING, "Belum didukung.")
                     return@forEach
@@ -102,6 +180,40 @@ class SyncWorker(
                         waiting.add(report.id)
                         mark(item, SyncStatus.PENDING, message)
                     }
+                }
+            }
+
+            try {
+                val remoteProduction = SupabaseApi.fetchProductionRecords(token)
+                for (i in 0 until remoteProduction.length()) {
+                    val server = productionFromJson(remoteProduction.getJSONObject(i))
+                    val local = db.productionDao().getRecord(server.id)
+                    when {
+                        local == null -> db.productionDao().upsertRecord(server)
+                        local.id in waitingProduction || local.syncStatus == SyncStatus.PENDING.name -> Unit
+                        else -> db.productionDao().upsertRecord(server)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("SyncWorker", "Production records could not be refreshed.", e)
+                failed = true
+            }
+
+            if (user.role == "OWNER" || user.role == "ADMIN") {
+                try {
+                    val remoteFinance = SupabaseApi.fetchFinanceTransactions(token)
+                    for (i in 0 until remoteFinance.length()) {
+                        val server = financeFromJson(remoteFinance.getJSONObject(i))
+                        val local = db.financeDao().getTransaction(server.id)
+                        when {
+                            local == null -> db.financeDao().upsertTransaction(server)
+                            local.id in waitingFinance || local.syncStatus == SyncStatus.PENDING.name -> Unit
+                            else -> db.financeDao().upsertTransaction(server)
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w("SyncWorker", "Finance transactions could not be refreshed.", e)
+                    failed = true
                 }
             }
 
@@ -173,6 +285,68 @@ class SyncWorker(
             createdAt = created,
             updatedAt = created,
             updatedBy = o.getString("author_id")
+        )
+    }
+
+    private fun productionToJson(record: ProductionRecordEntity) = JSONObject()
+        .put("id", record.id)
+        .put("product_name", record.productName)
+        .put("shift", record.shift)
+        .put("production_date", record.productionDate)
+        .put("target_quantity", record.targetQuantity)
+        .put("output_quantity", record.outputQuantity)
+        .put("reject_quantity", record.rejectQuantity)
+        .put("material_usage", record.materialUsage)
+        .put("production_cost_rupiah", record.productionCostRupiah)
+        .put("notes", record.notes)
+
+    private fun productionFromJson(o: JSONObject): ProductionRecordEntity {
+        val created = utc().parse(o.getString("created_at").take(19))?.time
+            ?: System.currentTimeMillis()
+        return ProductionRecordEntity(
+            id = o.getString("id"),
+            organizationId = WorkflowDatabase.DEMO_ORG_ID,
+            productName = o.getString("product_name"),
+            shift = o.getString("shift"),
+            productionDate = o.getString("production_date").take(10),
+            targetQuantity = o.getLong("target_quantity"),
+            outputQuantity = o.getLong("output_quantity"),
+            rejectQuantity = o.getLong("reject_quantity"),
+            materialUsage = o.optString("material_usage"),
+            productionCostRupiah = o.getLong("production_cost_rupiah"),
+            notes = o.optString("notes"),
+            createdBy = o.getString("created_by"),
+            createdByName = o.optString("created_by_name"),
+            syncStatus = SyncStatus.SYNCED.name,
+            createdAt = created
+        )
+    }
+
+    private fun financeToJson(transaction: FinanceTransactionEntity) = JSONObject()
+        .put("id", transaction.id)
+        .put("transaction_type", transaction.transactionType)
+        .put("category", transaction.category)
+        .put("amount_rupiah", transaction.amountRupiah)
+        .put("description", transaction.description)
+        .put("occurred_at", java.time.Instant.ofEpochMilli(transaction.occurredAt).toString())
+
+    private fun financeFromJson(o: JSONObject): FinanceTransactionEntity {
+        val occurredAt = java.time.Instant.parse(o.getString("occurred_at")).toEpochMilli()
+        val createdAt = o.optString("created_at")
+            .takeIf { it.isNotBlank() }
+            ?.let { java.time.Instant.parse(it).toEpochMilli() }
+            ?: occurredAt
+        return FinanceTransactionEntity(
+            id = o.getString("id"),
+            organizationId = WorkflowDatabase.DEMO_ORG_ID,
+            transactionType = o.getString("transaction_type"),
+            category = o.getString("category"),
+            amountRupiah = o.getLong("amount_rupiah"),
+            description = o.optString("description"),
+            occurredAt = occurredAt,
+            createdBy = o.getString("created_by"),
+            syncStatus = SyncStatus.SYNCED.name,
+            createdAt = createdAt
         )
     }
 

@@ -93,7 +93,8 @@ fun RoleDashboardScreen(
     totalPayrollRupiah: Long = 0L,
     unpaidEmployeeCount: Int = 0,
     onOpenPayroll: () -> Unit = {},
-    onOpenFinance: () -> Unit = {}
+    onOpenFinance: () -> Unit = {},
+    onOpenProduction: () -> Unit = {}
 ) {
     var selectedDept by remember { mutableStateOf("Semua Divisi") }
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -197,6 +198,15 @@ fun RoleDashboardScreen(
         }
 
         // KPI Grid (Total, Berjalan, Selesai, Terlambat)
+        item {
+            SecondaryButton(
+                text = "Produksi per Shift",
+                icon = Icons.Outlined.Assignment,
+                onClick = onOpenProduction,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.md)) {
                 DashboardStatCard(

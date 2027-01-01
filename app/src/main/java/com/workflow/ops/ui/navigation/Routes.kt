@@ -56,5 +56,6 @@ object Routes {
     fun reportDetail(reportId: String) = "report_05_detail/$reportId"
 
     const val FINANCE = "finance"
+    const val PRODUCTION = "production"
     fun reportApproval(reportId: String) = "report_06_approval/$reportId"
 }

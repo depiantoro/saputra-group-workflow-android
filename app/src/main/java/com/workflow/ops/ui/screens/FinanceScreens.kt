@@ -1,6 +1,9 @@
 package com.workflow.ops.ui.screens
 
 import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -53,10 +57,12 @@ import com.workflow.ops.WorkflowApplication
 import com.workflow.ops.core.common.PayrollCalculator
 import com.workflow.ops.core.common.UserRole
 import com.workflow.ops.core.database.EmployeeEntity
+import com.workflow.ops.core.database.FinanceTransactionEntity
 import com.workflow.ops.core.database.WorkflowDatabase
 import com.workflow.ops.core.designsystem.WorkflowSpacing
 import com.workflow.ops.core.security.ActiveSession
 import com.workflow.ops.core.sync.SupabaseApi
+import com.workflow.ops.core.sync.SyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,9 +71,12 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private const val FINANCE_URL = "https://efkatkefvdbykbuszxon.supabase.co/functions/v1/finance"
 
@@ -77,7 +86,8 @@ private data class FinanceTransaction(
     val category: String,
     val amount: Long,
     val description: String,
-    val occurredAt: String
+    val occurredAt: Long,
+    val syncStatus: String
 )
 
 private data class EmployeeBankAccount(
@@ -87,6 +97,43 @@ private data class EmployeeBankAccount(
     val accountNumber: String,
     val accountHolder: String
 )
+
+private enum class FinancePeriod(val label: String) {
+    THIS_MONTH("Bulan ini"),
+    LAST_MONTH("Bulan lalu"),
+    ALL("Semua")
+}
+
+private fun FinanceTransaction.localDate(): String =
+    Instant.ofEpochMilli(occurredAt).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+
+private fun FinanceTransactionEntity.toFinanceTransaction() = FinanceTransaction(
+    id = id,
+    type = transactionType,
+    category = category,
+    amount = amountRupiah,
+    description = description,
+    occurredAt = occurredAt,
+    syncStatus = syncStatus
+)
+
+private fun FinancePeriod.reportTitle(): String {
+    val month = when (this) {
+        FinancePeriod.THIS_MONTH -> YearMonth.now()
+        FinancePeriod.LAST_MONTH -> YearMonth.now().minusMonths(1)
+        FinancePeriod.ALL -> return "Semua periode"
+    }
+    return month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale("id", "ID")))
+}
+
+private fun FinanceTransaction.isInPeriod(period: FinancePeriod): Boolean {
+    val month = YearMonth.from(Instant.ofEpochMilli(occurredAt).atZone(ZoneId.systemDefault()))
+    return when (period) {
+        FinancePeriod.THIS_MONTH -> month == YearMonth.now()
+        FinancePeriod.LAST_MONTH -> month == YearMonth.now().minusMonths(1)
+        FinancePeriod.ALL -> true
+    }
+}
 
 private suspend fun financeRequest(
     context: Context,
@@ -120,19 +167,6 @@ private suspend fun financeRequest(
     }
 }
 
-private fun JSONArray.toTransactions(): List<FinanceTransaction> =
-    List(length()) { index ->
-        val item = getJSONObject(index)
-        FinanceTransaction(
-            id = item.optString("id"),
-            type = item.optString("transaction_type"),
-            category = item.optString("category"),
-            amount = item.optLong("amount_rupiah"),
-            description = item.optString("description"),
-            occurredAt = item.optString("occurred_at")
-        )
-    }
-
 private fun JSONArray.toBankAccounts(): List<EmployeeBankAccount> =
     List(length()) { index ->
         val item = getJSONObject(index)
@@ -144,6 +178,38 @@ private fun JSONArray.toBankAccounts(): List<EmployeeBankAccount> =
             accountHolder = item.optString("account_holder")
         )
     }
+
+private fun financeTransactionsCsv(transactions: List<FinanceTransaction>): String {
+    fun cell(value: String): String {
+        val safeValue = if (value.trimStart().firstOrNull() in listOf('=', '+', '-', '@')) {
+            "'$value"
+        } else {
+            value
+        }
+        return "\"${safeValue.replace("\"", "\"\"")}\""
+    }
+    val incomeTotal = transactions.filter { it.type == "INCOME" }.sumOf { it.amount }
+    val expenseTotal = transactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+    return buildString {
+        appendLine("Tanggal,Jenis,Kategori,Jumlah Rupiah,Keterangan")
+        transactions.forEach { transaction ->
+            appendLine(
+                listOf(
+                    cell(transaction.localDate()),
+                    cell(if (transaction.type == "INCOME") "Pemasukan" else "Pengeluaran"),
+                    cell(transaction.category),
+                    transaction.amount.toString(),
+                    cell(transaction.description)
+                ).joinToString(",")
+            )
+        }
+        appendLine()
+        appendLine("Ringkasan,,,Jumlah Rupiah,")
+        appendLine("Pemasukan,,,${incomeTotal},")
+        appendLine("Pengeluaran,,,${expenseTotal},")
+        appendLine("Selisih bersih,,,${incomeTotal - expenseTotal},")
+    }
+}
 
 @Composable
 fun FinanceScreen(session: ActiveSession, onBack: () -> Unit) {
@@ -158,32 +224,58 @@ fun FinanceScreen(session: ActiveSession, onBack: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val app = context as WorkflowApplication
     val employees by app.database.teamDao()
-        .observeEmployees(WorkflowDatabase.DEMO_ORG_ID)
+        .observeEmployees(session.organizationId)
+        .collectAsState(initial = emptyList())
+    val storedTransactions by app.database.financeDao()
+        .observeTransactions(session.organizationId)
         .collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var transactions by remember { mutableStateOf<List<FinanceTransaction>>(emptyList()) }
+    var selectedPeriod by rememberSaveable { mutableStateOf(FinancePeriod.THIS_MONTH) }
+    val transactions = remember(storedTransactions, selectedPeriod) {
+        storedTransactions
+            .map { it.toFinanceTransaction() }
+            .filter { it.isInPeriod(selectedPeriod) }
+    }
     var accounts by remember { mutableStateOf<List<EmployeeBankAccount>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var accountsLoading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var showTransactionDialog by remember { mutableStateOf(false) }
     var editingEmployee by remember { mutableStateOf<EmployeeEntity?>(null) }
     var visibleAccountIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingCsvExport by remember { mutableStateOf("") }
+    val exportScope = rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            exportScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use {
+                            it.write(pendingCsvExport.toByteArray(Charsets.UTF_8))
+                        } ?: throw IOException("File laporan tidak dapat dibuat.")
+                    }
+                } catch (exception: Exception) {
+                    error = exception.message ?: "Laporan CSV gagal disimpan."
+                }
+            }
+        }
+    }
 
     LaunchedEffect(reload) {
-        loading = true
+        accountsLoading = true
         error = null
+        accounts = emptyList()
         try {
-            val transactionResponse = financeRequest(context, "GET", "resource=transactions")
             val accountResponse = financeRequest(context, "GET", "resource=accounts")
-            transactions = transactionResponse.getJSONArray("data").toTransactions()
             accounts = accountResponse.getJSONArray("data").toBankAccounts()
         } catch (exception: Exception) {
-            error = exception.message ?: "Data keuangan gagal dimuat."
+            error = exception.message ?: "Rekening gagal dimuat."
         } finally {
-            loading = false
+            accountsLoading = false
         }
     }
 
@@ -224,14 +316,45 @@ fun FinanceScreen(session: ActiveSession, onBack: () -> Unit) {
                 Text(it, color = MaterialTheme.colorScheme.error)
             }
 
-            if (loading) {
+            if (selectedTab == 1 && accountsLoading) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
             } else if (selectedTab == 0) {
                 val incomeTotal = transactions.filter { it.type == "INCOME" }.sumOf { it.amount }
                 val expenseTotal = transactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+                Text(
+                    "Laporan transaksi • ${selectedPeriod.reportTitle()}",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.xs)
+                ) {
+                    FinancePeriod.values().forEach { period ->
+                        FilterChip(
+                            selected = selectedPeriod == period,
+                            onClick = { selectedPeriod = period },
+                            label = { Text(period.label) }
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(WorkflowSpacing.sm)) {
                     SummaryCard("Pemasukan", incomeTotal, Modifier.weight(1f))
                     SummaryCard("Pengeluaran", expenseTotal, Modifier.weight(1f))
+                }
+                SummaryCard(
+                    "Selisih bersih",
+                    incomeTotal - expenseTotal,
+                    Modifier.fillMaxWidth()
+                )
+                OutlinedButton(
+                    enabled = transactions.isNotEmpty(),
+                    onClick = {
+                        pendingCsvExport = financeTransactionsCsv(transactions)
+                        exportLauncher.launch("laporan-keuangan-${selectedPeriod.name.lowercase()}.csv")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Ekspor laporan CSV")
                 }
                 Button(
                     onClick = { showTransactionDialog = true },
@@ -289,19 +412,18 @@ fun FinanceScreen(session: ActiveSession, onBack: () -> Unit) {
                     saving = true
                     error = null
                     try {
-                        financeRequest(
-                            context = context,
-                            method = "POST",
-                            body = JSONObject()
-                                .put("action", "create_transaction")
-                                .put("transaction_type", type)
-                                .put("category", category)
-                                .put("amount_rupiah", amount)
-                                .put("description", description)
-                                .put("occurred_at", occurredAt)
-                        )
-                        showTransactionDialog = false
-                        reload++
+                        app.repository.createFinanceTransaction(
+                            session,
+                            type,
+                            category,
+                            amount,
+                            description,
+                            occurredAt
+                        ).onSuccess {
+                            showTransactionDialog = false
+                        }.onFailure { exception ->
+                            error = exception.message ?: "Transaksi gagal disimpan."
+                        }
                     } catch (exception: Exception) {
                         error = exception.message ?: "Transaksi gagal disimpan."
                     } finally {
@@ -389,14 +511,23 @@ private fun TransactionCard(transaction: FinanceTransaction) {
                 )
             }
             Text(
-                if (isIncome) "Pemasukan • ${transaction.occurredAt.take(10)}"
-                else "Pengeluaran • ${transaction.occurredAt.take(10)}",
+                if (isIncome) "Pemasukan • ${transaction.localDate()}"
+                else "Pengeluaran • ${transaction.localDate()}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (transaction.description.isNotBlank()) {
                 Text(transaction.description, style = MaterialTheme.typography.bodyMedium)
             }
+            Text(
+                when (transaction.syncStatus) {
+                    "SYNCED" -> "Tersinkron"
+                    "PENDING" -> "Menunggu sinkronisasi"
+                    else -> "Perlu tinjauan sinkronisasi"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

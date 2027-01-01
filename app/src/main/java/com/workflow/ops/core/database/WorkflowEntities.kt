@@ -264,6 +264,53 @@ data class ReportAttachmentEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(
+    tableName = "production_records",
+    indices = [
+        Index("organizationId"),
+        Index(value = ["productionDate", "shift"]),
+        Index("syncStatus")
+    ]
+)
+data class ProductionRecordEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val productName: String,
+    val shift: String,
+    val productionDate: String,
+    val targetQuantity: Long,
+    val outputQuantity: Long,
+    val rejectQuantity: Long,
+    val materialUsage: String,
+    val productionCostRupiah: Long,
+    val notes: String,
+    val createdBy: String,
+    val createdByName: String,
+    val syncStatus: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "finance_transactions",
+    indices = [
+        Index("organizationId"),
+        Index(value = ["occurredAt"]),
+        Index("syncStatus")
+    ]
+)
+data class FinanceTransactionEntity(
+    @PrimaryKey val id: String,
+    val organizationId: String,
+    val transactionType: String,
+    val category: String,
+    val amountRupiah: Long,
+    val description: String,
+    val occurredAt: Long,
+    val createdBy: String,
+    val syncStatus: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 // 16. ocr_results
 @Entity(
     tableName = "ocr_results",

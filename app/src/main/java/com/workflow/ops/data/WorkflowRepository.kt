@@ -2,6 +2,8 @@ package com.workflow.ops.data
 
 import android.content.Context
 import com.workflow.ops.core.common.IdGenerator
+import com.workflow.ops.core.common.FinanceTransactionValidation
+import com.workflow.ops.core.common.ProductionRecordValidation
 import com.workflow.ops.core.common.ReportMethod
 import com.workflow.ops.core.common.ReportStatus
 import com.workflow.ops.core.common.SyncStatus
@@ -10,8 +12,10 @@ import com.workflow.ops.core.common.UserRole
 import com.workflow.ops.core.database.ApprovalEntity
 import com.workflow.ops.core.database.AuditLogEntity
 import com.workflow.ops.core.database.EmployeeEntity
+import com.workflow.ops.core.database.FinanceTransactionEntity
 import com.workflow.ops.core.database.NotificationEntity
 import com.workflow.ops.core.database.OcrResultEntity
+import com.workflow.ops.core.database.ProductionRecordEntity
 import com.workflow.ops.core.database.ReportAttachmentEntity
 import com.workflow.ops.core.database.ReportEntity
 import com.workflow.ops.core.database.SyncQueueEntity
@@ -39,6 +43,141 @@ class WorkflowRepository(
 ) {
     suspend fun initialize() {
         WorkflowDatabase.seedIfEmpty(db)
+    }
+
+    suspend fun createProductionRecord(
+        session: ActiveSession,
+        productName: String,
+        shift: String,
+        productionDate: String,
+        targetQuantity: Long?,
+        outputQuantity: Long?,
+        rejectQuantity: Long?,
+        materialUsage: String,
+        productionCostRupiah: Long?,
+        notes: String
+    ): Result<ProductionRecordEntity> = runCatching {
+        val validationError = ProductionRecordValidation.error(
+            productName,
+            shift,
+            productionDate,
+            targetQuantity,
+            outputQuantity,
+            rejectQuantity,
+            materialUsage,
+            productionCostRupiah,
+            notes
+        )
+        require(validationError == null) { validationError.orEmpty() }
+        require(session.organizationId.isNotBlank()) { "Organisasi pengguna tidak valid." }
+        val safeTarget = requireNotNull(targetQuantity)
+        val safeOutput = requireNotNull(outputQuantity)
+        val safeReject = requireNotNull(rejectQuantity)
+        val safeCost = requireNotNull(productionCostRupiah)
+
+        val record = ProductionRecordEntity(
+            id = IdGenerator.uuid(),
+            organizationId = session.organizationId,
+            productName = productName.trim(),
+            shift = shift,
+            productionDate = productionDate,
+            targetQuantity = safeTarget,
+            outputQuantity = safeOutput,
+            rejectQuantity = safeReject,
+            materialUsage = materialUsage.trim(),
+            productionCostRupiah = safeCost,
+            notes = notes.trim(),
+            createdBy = session.userId,
+            createdByName = session.fullName,
+            syncStatus = SyncStatus.PENDING.name
+        )
+        db.productionDao().upsertRecord(record)
+        db.systemDao().enqueueSync(
+            SyncQueueEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                entityType = "PRODUCTION",
+                entityId = record.id,
+                operation = "CREATE",
+                payloadVersion = 1,
+                idempotencyKey = IdGenerator.idempotencyKey("PRODUCTION", record.id, 1),
+                status = SyncStatus.PENDING.name
+            )
+        )
+        db.systemDao().insertAuditLog(
+            AuditLogEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                actorUserId = session.userId,
+                actorName = session.fullName,
+                action = "CREATE_PRODUCTION_RECORD",
+                targetType = "PRODUCTION_RECORD",
+                targetId = record.id,
+                detail = "${record.productName}, ${record.shift}, ${record.productionDate}; output ${record.outputQuantity}; reject ${record.rejectQuantity}."
+            )
+        )
+        SyncWorker.enqueueSync(context)
+        record
+    }
+
+    suspend fun createFinanceTransaction(
+        session: ActiveSession,
+        transactionType: String,
+        category: String,
+        amountRupiah: Long?,
+        description: String,
+        occurredAt: String
+    ): Result<FinanceTransactionEntity> = runCatching {
+        require(session.role == UserRole.OWNER || session.role == UserRole.ADMIN) {
+            "Fitur keuangan hanya tersedia untuk Owner/Admin."
+        }
+        val validationError = FinanceTransactionValidation.error(
+            transactionType,
+            category,
+            amountRupiah,
+            description,
+            occurredAt
+        )
+        require(validationError == null) { validationError.orEmpty() }
+        val safeAmount = requireNotNull(amountRupiah)
+        val transaction = FinanceTransactionEntity(
+            id = IdGenerator.uuid(),
+            organizationId = session.organizationId,
+            transactionType = transactionType,
+            category = category.trim(),
+            amountRupiah = safeAmount,
+            description = description.trim(),
+            occurredAt = java.time.Instant.parse(occurredAt).toEpochMilli(),
+            createdBy = session.userId,
+            syncStatus = SyncStatus.PENDING.name
+        )
+        db.financeDao().upsertTransaction(transaction)
+        db.systemDao().enqueueSync(
+            SyncQueueEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                entityType = "FINANCE",
+                entityId = transaction.id,
+                operation = "CREATE",
+                payloadVersion = 1,
+                idempotencyKey = IdGenerator.idempotencyKey("FINANCE", transaction.id, 1),
+                status = SyncStatus.PENDING.name
+            )
+        )
+        db.systemDao().insertAuditLog(
+            AuditLogEntity(
+                id = IdGenerator.uuid(),
+                organizationId = session.organizationId,
+                actorUserId = session.userId,
+                actorName = session.fullName,
+                action = "CREATE_FINANCE_TRANSACTION",
+                targetType = "FINANCE_TRANSACTION",
+                targetId = transaction.id,
+                detail = "${transaction.transactionType}: ${transaction.category}, Rp${transaction.amountRupiah}."
+            )
+        )
+        SyncWorker.enqueueSync(context)
+        transaction
     }
 
     suspend fun login(email: String, password: String): Result<ActiveSession> = runCatching {

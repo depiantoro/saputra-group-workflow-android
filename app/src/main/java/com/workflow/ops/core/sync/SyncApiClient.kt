@@ -225,4 +225,51 @@ object SupabaseApi {
         val order = URLEncoder.encode("created_at.desc", "UTF-8")
         return JSONArray(http("GET", "/rest/v1/reports?select=*&order=$order&limit=200", token))
     }
+
+    fun pushProductionRecord(token: String, record: JSONObject): JSONObject {
+        val body = JSONObject()
+            .put("action", "create")
+            .put("record", record)
+            .toString()
+        return JSONObject(http("POST", "/functions/v1/production", token, body))
+    }
+
+    fun fetchProductionRecords(token: String): JSONArray {
+        val response = JSONObject(http("GET", "/functions/v1/production", token))
+        return response.getJSONArray("data")
+    }
+
+    fun pushFinanceTransaction(token: String, transaction: JSONObject): JSONObject {
+        val body = JSONObject()
+            .put("action", "create_transaction")
+            .put("id", transaction.getString("id"))
+            .put("transaction_type", transaction.getString("transaction_type"))
+            .put("category", transaction.getString("category"))
+            .put("amount_rupiah", transaction.getLong("amount_rupiah"))
+            .put("description", transaction.getString("description"))
+            .put("occurred_at", transaction.getString("occurred_at"))
+            .toString()
+        return JSONObject(http("POST", "/functions/v1/finance", token, body))
+    }
+
+    fun fetchFinanceTransactions(token: String): JSONArray {
+        val all = JSONArray()
+        var offset = 0
+        while (true) {
+            val response = JSONObject(
+                http(
+                    "GET",
+                    "/functions/v1/finance?resource=transactions&offset=$offset",
+                    token
+                )
+            )
+            val page = response.getJSONArray("data")
+            for (index in 0 until page.length()) all.put(page.getJSONObject(index))
+            if (page.length() < 500) return all
+            offset += page.length()
+            if (offset >= 10_000) {
+                throw IllegalStateException("Data keuangan melebihi 10.000 transaksi.")
+            }
+        }
+    }
 }

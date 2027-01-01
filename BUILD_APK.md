@@ -34,7 +34,7 @@ Simpan **4 Secret** di **Settings → Secrets and variables → Actions → Secr
 
 Workflow akan otomatis membangun dan mengunggah **`productionku-android-release`** (`ProductionKu.apk`) jika semua Secret penandatanganan tersedia.
 
-*(Opsional)* Jika backend FastAPI sudah di-deploy, isi **Variable** `SYNC_API_BASE_URL` (mis. `https://api.domainanda.com`).
+Sebelum rilis operasional, terapkan semua migration Supabase dan deploy Edge Function `finance` serta `production`; lihat `supabase/README.md`. Build tidak menguji backend atau perilaku aplikasi pada perangkat.
 
 ---
 
@@ -48,12 +48,8 @@ Workflow akan otomatis membangun dan mengunggah **`productionku-android-release`
 
 ---
 
-## Login Pertama (Mode Offline-First Lokal)
+## Login & Mode Offline
 
-Setelah APK terpasang di HP, aplikasi langsung dapat dipakai **tanpa internet**:
-- **Owner:** `owner@workflow.local` / `demo1234`
-- **Admin:** `admin@workflow.local` / `demo1234`
-- **Supervisor:** `supervisor@workflow.local` / `demo1234`
-- **Karyawan:** `karyawan@workflow.local` / `demo1234`
+Login memerlukan internet dan akun Supabase yang aktif. Setelah login, pencatatan produksi serta pemasukan/pengeluaran dapat disimpan lokal saat offline lalu disinkronkan saat jaringan kembali. Rekening upah dan login ulang tetap memerlukan internet.
 
-> **Penting:** Ganti kata sandi demo dan hubungkan backend produksi sebelum dipakai secara resmi oleh karyawan.
+Untuk memakai pencatatan produksi per shift dan sinkronisasi antarperangkat, terapkan migration terbaru lalu deploy Edge Function `production` sebelum APK baru dipasang. Baca `supabase/README.md` untuk langkah backend. Laporan transaksi keuangan membutuhkan migration dan function `finance` yang sudah ada; hasil CSV dibuat dari data akun yang sedang masuk.

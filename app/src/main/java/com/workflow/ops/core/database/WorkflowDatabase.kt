@@ -2,8 +2,10 @@ package com.workflow.ops.core.database
 
 import android.content.Context
 import androidx.room.Database
+import androidx.room.migration.Migration
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.workflow.ops.core.common.ReportMethod
 import com.workflow.ops.core.common.ReportStatus
 import com.workflow.ops.core.common.SyncStatus
@@ -31,11 +33,13 @@ import com.workflow.ops.core.security.PasswordHasher
         ReportAttachmentEntity::class,
         OcrResultEntity::class,
         ApprovalEntity::class,
+        ProductionRecordEntity::class,
+        FinanceTransactionEntity::class,
         NotificationEntity::class,
         AuditLogEntity::class,
         SyncQueueEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class WorkflowDatabase : RoomDatabase() {
@@ -44,11 +48,61 @@ abstract class WorkflowDatabase : RoomDatabase() {
     abstract fun teamDao(): TeamDao
     abstract fun taskDao(): TaskDao
     abstract fun reportDao(): ReportDao
+    abstract fun productionDao(): ProductionDao
+    abstract fun financeDao(): FinanceDao
     abstract fun systemDao(): SystemDao
 
     companion object {
         const val DEMO_ORG_ID = "org-workflow-demo-001"
         private const val DB_NAME = "workflow_ops.db"
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS production_records (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        organizationId TEXT NOT NULL,
+                        productName TEXT NOT NULL,
+                        shift TEXT NOT NULL,
+                        productionDate TEXT NOT NULL,
+                        targetQuantity INTEGER NOT NULL,
+                        outputQuantity INTEGER NOT NULL,
+                        rejectQuantity INTEGER NOT NULL,
+                        materialUsage TEXT NOT NULL,
+                        productionCostRupiah INTEGER NOT NULL,
+                        notes TEXT NOT NULL,
+                        createdBy TEXT NOT NULL,
+                        createdByName TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_production_records_organizationId ON production_records (organizationId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_production_records_productionDate_shift ON production_records (productionDate, shift)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_production_records_syncStatus ON production_records (syncStatus)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS finance_transactions (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        organizationId TEXT NOT NULL,
+                        transactionType TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        amountRupiah INTEGER NOT NULL,
+                        description TEXT NOT NULL,
+                        occurredAt INTEGER NOT NULL,
+                        createdBy TEXT NOT NULL,
+                        syncStatus TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_transactions_organizationId ON finance_transactions (organizationId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_transactions_occurredAt ON finance_transactions (occurredAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_finance_transactions_syncStatus ON finance_transactions (syncStatus)")
+            }
+        }
 
         @Volatile
         private var INSTANCE: WorkflowDatabase? = null
@@ -62,6 +116,7 @@ abstract class WorkflowDatabase : RoomDatabase() {
                 )
                     // Hanya versi 1 yang boleh dihapus. Perubahan skema berikutnya wajib punya Migration.
                     .fallbackToDestructiveMigrationFrom(1)
+                    .addMigrations(MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

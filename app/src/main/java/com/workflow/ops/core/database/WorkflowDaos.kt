@@ -192,6 +192,42 @@ interface ReportDao {
 }
 
 @Dao
+interface ProductionDao {
+    @Query(
+        "SELECT * FROM production_records WHERE organizationId = :orgId " +
+            "ORDER BY productionDate DESC, createdAt DESC"
+    )
+    fun observeRecords(orgId: String): Flow<List<ProductionRecordEntity>>
+
+    @Query("SELECT * FROM production_records WHERE id = :recordId LIMIT 1")
+    suspend fun getRecord(recordId: String): ProductionRecordEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecord(record: ProductionRecordEntity)
+
+    @Query("UPDATE production_records SET syncStatus = :status WHERE id = :recordId")
+    suspend fun updateSyncStatus(recordId: String, status: String)
+}
+
+@Dao
+interface FinanceDao {
+    @Query(
+        "SELECT * FROM finance_transactions WHERE organizationId = :orgId " +
+            "ORDER BY occurredAt DESC, createdAt DESC"
+    )
+    fun observeTransactions(orgId: String): Flow<List<FinanceTransactionEntity>>
+
+    @Query("SELECT * FROM finance_transactions WHERE id = :transactionId LIMIT 1")
+    suspend fun getTransaction(transactionId: String): FinanceTransactionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTransaction(transaction: FinanceTransactionEntity)
+
+    @Query("UPDATE finance_transactions SET syncStatus = :status WHERE id = :transactionId")
+    suspend fun updateSyncStatus(transactionId: String, status: String)
+}
+
+@Dao
 interface SystemDao {
     @Query("SELECT * FROM notifications WHERE organizationId = :orgId ORDER BY createdAt DESC")
     fun observeNotifications(orgId: String): Flow<List<NotificationEntity>>

@@ -44,7 +44,7 @@ Deno.serve(async (request) => {
 
     const profileUrl = new URL(`${baseUrl}/rest/v1/profiles`);
     profileUrl.search = new URLSearchParams({
-      select: "role,organization_id,is_active",
+      select: "full_name,role,organization_id,is_active",
       id: `eq.${user.id}`,
       limit: "1",
     }).toString();
@@ -83,13 +83,41 @@ Deno.serve(async (request) => {
         ? "finance_transactions"
         : null;
       if (!table) return jsonResponse({ error: "Jenis data tidak valid." }, 400);
-      const dataUrl = new URL(`${baseUrl}/rest/v1/${table}`);
-      dataUrl.search = new URLSearchParams({
+      const offset = Number(url.searchParams.get("offset") ?? "0");
+      if (
+        resource === "transactions" &&
+        (!Number.isSafeInteger(offset) || offset < 0 || offset > 10_000)
+      ) {
+        return jsonResponse({ error: "Nomor halaman laporan tidak valid." }, 400);
+      }
+      const from = url.searchParams.get("from");
+      const through = url.searchParams.get("through");
+      if (
+        resource === "transactions" &&
+        ((from !== null && Number.isNaN(Date.parse(from))) ||
+          (through !== null && Number.isNaN(Date.parse(through))) ||
+          (from !== null && through !== null && Date.parse(from) >= Date.parse(through)))
+      ) {
+        return jsonResponse({ error: "Rentang tanggal laporan tidak valid." }, 400);
+      }
+      const query: Record<string, string> = {
         select: "*",
         organization_id: `eq.${organizationId}`,
         order: resource === "accounts" ? "employee_name.asc" : "occurred_at.desc",
         limit: "500",
-      }).toString();
+      };
+      if (resource === "transactions") {
+        query.offset = String(offset);
+        if (from && through) {
+          query.and = `(occurred_at.gte.${from},occurred_at.lt.${through})`;
+        } else if (from) {
+          query.occurred_at = `gte.${from}`;
+        } else if (through) {
+          query.occurred_at = `lt.${through}`;
+        }
+      }
+      const dataUrl = new URL(`${baseUrl}/rest/v1/${table}`);
+      dataUrl.search = new URLSearchParams(query).toString();
       const response = await fetch(dataUrl, { headers: serviceHeaders });
       if (!response.ok) {
         return jsonResponse({ error: "Data keuangan gagal dimuat." }, 502);
@@ -106,11 +134,13 @@ Deno.serve(async (request) => {
 
     if (payload.action === "create_transaction") {
       const transactionType = payload.transaction_type;
+      const transactionId = typeof payload.id === "string" ? payload.id : crypto.randomUUID();
       const category = typeof payload.category === "string" ? payload.category.trim() : "";
       const amount = payload.amount_rupiah;
       const description = typeof payload.description === "string" ? payload.description.trim() : "";
       const occurredAt = typeof payload.occurred_at === "string" ? payload.occurred_at : new Date().toISOString();
       if (
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(transactionId) ||
         !["INCOME", "EXPENSE"].includes(String(transactionType)) ||
         category.length === 0 ||
         category.length > 100 ||
@@ -121,10 +151,14 @@ Deno.serve(async (request) => {
       ) {
         return jsonResponse({ error: "Data transaksi tidak valid." }, 400);
       }
-      const response = await fetch(`${baseUrl}/rest/v1/finance_transactions`, {
+      const response = await fetch(`${baseUrl}/rest/v1/finance_transactions?on_conflict=id`, {
         method: "POST",
-        headers: { ...serviceHeaders, Prefer: "return=representation" },
+        headers: {
+          ...serviceHeaders,
+          Prefer: "resolution=ignore-duplicates,return=representation",
+        },
         body: JSON.stringify({
+          id: transactionId,
           organization_id: organizationId,
           transaction_type: transactionType,
           category,
@@ -132,12 +166,14 @@ Deno.serve(async (request) => {
           description,
           occurred_at: occurredAt,
           created_by: user.id,
+          created_by_name: String(profile.full_name ?? ""),
         }),
       });
       if (!response.ok) {
         return jsonResponse({ error: "Transaksi tidak dapat disimpan." }, 502);
       }
-      return jsonResponse({ data: (await response.json())[0] }, 201);
+      const rows = await response.json();
+      return jsonResponse({ ok: true, data: rows[0] ?? null }, rows.length > 0 ? 201 : 200);
     }
 
     if (payload.action === "upsert_bank_account") {

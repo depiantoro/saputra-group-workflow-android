@@ -2,6 +2,8 @@ package com.workflow.ops
 
 import com.workflow.ops.core.common.IdGenerator
 import com.workflow.ops.core.common.PayrollCalculator
+import com.workflow.ops.core.common.FinanceTransactionValidation
+import com.workflow.ops.core.common.ProductionRecordValidation
 import com.workflow.ops.core.common.ReportStatus
 import com.workflow.ops.core.common.TaskStatus
 import com.workflow.ops.core.common.UserRole
@@ -139,5 +141,69 @@ class PermissionAndSyncUnitTest {
         assertEquals("************0001", PayrollCalculator.maskIdNumber("3201000000000001"))
         assertEquals("-", PayrollCalculator.maskIdNumber(""))
         assertEquals("****", PayrollCalculator.maskIdNumber("1234"))
+    }
+
+    @Test
+    fun productionRecordValidation_acceptsZeroRejectAndCost() {
+        assertEquals(
+            null,
+            ProductionRecordValidation.error(
+                productName = "Produk A",
+                shift = "Pagi",
+                productionDate = "2027-01-01",
+                targetQuantity = 100,
+                outputQuantity = 100,
+                rejectQuantity = 0,
+                materialUsage = "Bahan baku",
+                productionCostRupiah = 0,
+                notes = ""
+            )
+        )
+    }
+
+    @Test
+    fun productionRecordValidation_rejectsInvalidShiftDateAndNegativeAmounts() {
+        assertEquals(
+            "Pilih shift yang tersedia.",
+            ProductionRecordValidation.error(
+                "Produk A", "Dini hari", "2027-01-01", 100, 90, 2, "", 0, ""
+            )
+        )
+        assertEquals(
+            "Tanggal harus memakai format YYYY-MM-DD.",
+            ProductionRecordValidation.error(
+                "Produk A", "Pagi", "01-01-2027", 100, 90, 2, "", 0, ""
+            )
+        )
+        assertEquals(
+            "Jumlah reject harus berupa angka nol atau lebih.",
+            ProductionRecordValidation.error(
+                "Produk A", "Pagi", "2027-01-01", 100, 90, -1, "", 0, ""
+            )
+        )
+    }
+
+    @Test
+    fun financeTransactionValidation_requiresPositiveAmountAndKnownType() {
+        assertEquals(
+            null,
+            FinanceTransactionValidation.error(
+                transactionType = "INCOME",
+                category = "Penjualan",
+                amountRupiah = 125_000,
+                description = "Pembayaran",
+                occurredAt = "2027-01-01T00:00:00Z"
+            )
+        )
+        assertEquals(
+            "Jumlah rupiah harus berupa angka positif yang valid.",
+            FinanceTransactionValidation.error(
+                transactionType = "EXPENSE",
+                category = "Bahan",
+                amountRupiah = 0,
+                description = "",
+                occurredAt = "2027-01-01T00:00:00Z"
+            )
+        )
     }
 }

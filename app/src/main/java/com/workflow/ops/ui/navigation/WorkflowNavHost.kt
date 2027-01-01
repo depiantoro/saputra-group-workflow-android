@@ -46,6 +46,7 @@ import com.workflow.ops.ui.screens.LoginScreen
 import com.workflow.ops.ui.screens.NotificationsScreen
 import com.workflow.ops.ui.screens.OrganizationStructureScreen
 import com.workflow.ops.ui.screens.PayrollScreen
+import com.workflow.ops.ui.screens.ProductionScreen
 import com.workflow.ops.ui.screens.PendingOcrPayload
 import com.workflow.ops.ui.screens.RecoveryScreen
 import com.workflow.ops.ui.screens.ReportApprovalScreen
@@ -82,6 +83,7 @@ fun WorkflowNavHost(app: WorkflowApplication) {
     val tasks by app.database.taskDao().observeTasks(orgId).collectAsState(initial = emptyList())
     val taskAssignments by app.database.taskDao().observeAllAssignments(orgId).collectAsState(initial = emptyList())
     val reports by app.database.reportDao().observeReports(orgId).collectAsState(initial = emptyList())
+    val productionRecords by app.database.productionDao().observeRecords(orgId).collectAsState(initial = emptyList())
     val departments by app.database.teamDao().observeDepartments(orgId).collectAsState(initial = emptyList())
     val teams by app.database.teamDao().observeTeams(orgId).collectAsState(initial = emptyList())
     val employees by app.database.teamDao().observeEmployees(orgId).collectAsState(initial = emptyList())
@@ -212,6 +214,32 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                 )
             }
 
+            composable(Routes.PRODUCTION) {
+                val active = session ?: return@composable
+                ProductionScreen(
+                    records = if (active.role == UserRole.OWNER || active.role == UserRole.ADMIN) {
+                        productionRecords
+                    } else {
+                        productionRecords.filter { it.createdBy == active.userId }
+                    },
+                    onBack = { navController.popBackStack() },
+                    onSave = { product, shift, date, target, output, reject, materials, cost, note ->
+                        app.repository.createProductionRecord(
+                            active,
+                            product,
+                            shift,
+                            date,
+                            target,
+                            output,
+                            reject,
+                            materials,
+                            cost,
+                            note
+                        )
+                    }
+                )
+            }
+
             composable(Routes.INITIAL_PASSWORD_CHANGE) {
                 InitialPasswordChangeScreen(
                     onSubmit = { newPassword -> app.repository.changeInitialPassword(newPassword) },
@@ -244,7 +272,8 @@ fun WorkflowNavHost(app: WorkflowApplication) {
                         totalPayrollRupiah = totalPayrollRupiah,
                         unpaidEmployeeCount = unpaidEmployeeCount,
                         onOpenPayroll = { navController.navigate(Routes.PAYROLL) },
-                        onOpenFinance = { navController.navigate(Routes.FINANCE) }
+                        onOpenFinance = { navController.navigate(Routes.FINANCE) },
+                        onOpenProduction = { navController.navigate(Routes.PRODUCTION) }
                     )
                 }
             }
