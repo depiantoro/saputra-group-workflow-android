@@ -27,6 +27,10 @@ Login memerlukan akun Supabase aktif dan koneksi internet. Seed Room hanya membu
 - Keuangan menyediakan ringkasan pemasukan, pengeluaran, saldo bersih per bulan, dan ekspor CSV. Transaksi juga tersimpan lokal dan menunggu sinkronisasi; biaya produksi pada catatan shift tidak otomatis dibukukan ke pengeluaran agar tidak tercatat ganda.
 - Lakukan build ulang setelah backend baru di-deploy dan uji login serta sinkronisasi pada akun/perangkat nyata sebelum penggunaan produksi.
 
+## Buku Panduan Pengguna
+
+Lihat [`PANDUAN_PENGGUNA.md`](PANDUAN_PENGGUNA.md) untuk panduan login, hak akses, pekerjaan, laporan, produksi per shift, keuangan, sinkronisasi, dan batasan build saat ini.
+
 ## Cara Mengganti Logo & Warna Merek Final
 
 1. Unggah/ganti ikon di `app/src/main/res/drawable/ic_launcher_workflow.xml` (atau `mipmap-*` launcher icon).
