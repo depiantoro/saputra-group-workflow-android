@@ -176,7 +176,7 @@ class PermissionAndSyncUnitTest {
             )
         )
         assertEquals(
-            "Jumlah reject harus berupa angka nol atau lebih.",
+            "Jumlah reject harus berupa angka aman nol atau lebih.",
             ProductionRecordValidation.error(
                 "Produk A", "Pagi", "2027-01-01", 100, 90, -1, "", 0, ""
             )
