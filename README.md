@@ -29,7 +29,7 @@ Login memerlukan akun Supabase aktif dan koneksi internet. Seed Room hanya membu
 
 ## Buku Panduan Pengguna
 
-Lihat [`PANDUAN_PENGGUNA.md`](PANDUAN_PENGGUNA.md) untuk panduan login, hak akses, pekerjaan, laporan, produksi per shift, keuangan, sinkronisasi, dan batasan build saat ini.
+Lihat [buku panduan PDF](PANDUAN_PENGGUNA.pdf) atau [versi Markdown](PANDUAN_PENGGUNA.md) untuk panduan login, hak akses, pekerjaan, laporan, produksi per shift, keuangan, sinkronisasi, dan batasan build saat ini.
 
 ## Cara Mengganti Logo & Warna Merek Final
 
